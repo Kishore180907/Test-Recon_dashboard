@@ -80,6 +80,64 @@ export function bandFor(rate) {
   return STR_BANDS.find((b) => r >= b.min) || STR_BANDS[STR_BANDS.length - 1];
 }
 
+/**
+ * The LIFETIME sell-through rate, week by week.
+ *
+ * Shopify reports a sell-through rate per week, but that is a WINDOW rate —
+ * one week's sales against the whole standing shelf — and it is not the figure
+ * the benchmark bands grade. Over thirty days this store's best brand came out
+ * at 29.8% and most sat between 6% and 9%; over a single week it is lower
+ * still. Drawing that line and colouring it with the 80/60/40 bands would
+ * paint every brand in the building solid red, which is the exact misreading
+ * the two-column table was built to avoid.
+ *
+ * So this reconstructs the gradeable figure instead: what the brand's lifetime
+ * sell-through WAS at the end of each week. It is not an approximation —
+ * `unitsOnHand` is the real ending inventory for that week, so stock taken in
+ * mid-quarter raises the denominator on the week it actually arrived.
+ *
+ *     soldToDate(w) = lifetime sold − everything sold in the weeks after w
+ *     rate(w)       = soldToDate(w) / (soldToDate(w) + onHand(w))
+ *
+ * The last week's value is therefore the brand's current lifetime rate, which
+ * is what the dot in the table shows — the line lands on the number beside it.
+ *
+ * @param {{weeks: object[], unitsSoldLifetime: number, unitsOnHand: number}} b
+ * @returns {{week: string, rate: number|null, soldToDate: number, onHand: number}[]}
+ */
+export function runningLifetime({ weeks = [], unitsSoldLifetime = 0, unitsOnHand = 0 } = {}) {
+  const rows = [...(weeks || [])].sort((a, z) => String(a.week).localeCompare(String(z.week)));
+  const out = [];
+
+  /* Walked backwards, peeling each week's sales off the lifetime total. The
+   * present is the one point both sources agree on, so it is the anchor. */
+  let soldToDate = Number(unitsSoldLifetime) || 0;
+
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const w = rows[i];
+    /* The brand's CURRENT on-hand for the final week rather than the week's
+     * own ending inventory: the two are the same figure when the range ends
+     * today, and when it does not, the lifetime rate still belongs to now. */
+    const onHand = i === rows.length - 1
+      ? (Number(unitsOnHand) || 0)
+      : (Number(w.unitsOnHand) || 0);
+
+    const denom = soldToDate + onHand;
+    /* A negative running total means the lifetime figure and the weekly series
+     * disagree — a stock adjustment, or two queries that saw different data.
+     * Reported as missing rather than as zero: bandFor() already refuses to
+     * grade a brand it has no rate for, and a fabricated 0% would be graded
+     * "below benchmark", which is a claim about the brand rather than about
+     * the data. */
+    const rate = soldToDate < 0 || denom <= 0 ? null : soldToDate / denom;
+
+    out.unshift({ week: w.week, rate, soldToDate, onHand });
+    soldToDate -= Number(w.unitsSold) || 0;
+  }
+
+  return out;
+}
+
 /** YYYY-MM-DD, n days before `end` (inclusive of the end day). */
 export function windowStart(end, days) {
   const d = new Date(`${end}T12:00:00Z`);

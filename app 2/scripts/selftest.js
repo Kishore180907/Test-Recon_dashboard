@@ -2198,6 +2198,97 @@ check('cookies parse out of a multi-cookie header',
   })());
 }
 
+/* ---- the running lifetime sell-through line -------------------------------
+ * The chart behind the health cell. Its whole reason to exist is that it CAN
+ * be graded by the benchmark bands, where the weekly rate Shopify reports
+ * cannot — so the thing to pin is that it lands on the figure the table shows.
+ * -------------------------------------------------------------------------- */
+{
+  const { runningLifetime, bandFor } = await import('../lib/sellthrough.js');
+
+  /* Thirteen weeks that sold 10 units each, ending on 200 in stock. Lifetime
+   * sold 500, so the quarter opened at 500−130=370 sold. */
+  const weeks = Array.from({ length: 13 }, (_, i) => ({
+    week: `2026-09-${String(7 + i * 7).padStart(2, '0')}`.slice(0, 10),
+    unitsSold: 10,
+    unitsOnHand: 330 - i * 10,
+  }));
+  const line = runningLifetime({ weeks, unitsSoldLifetime: 500, unitsOnHand: 200 });
+
+  check('the line has one point per week', line.length === 13);
+
+  /* THE anchor. The last point is the brand's current lifetime rate, which is
+   * the number printed in the cell that opens this chart. If these two ever
+   * disagree the chart is contradicting the row it came from. */
+  check('the line ends on the brand’s own lifetime rate',
+    near(line[line.length - 1].rate, 500 / (500 + 200)),
+    `${line[line.length - 1].rate.toFixed(4)} vs ${(500 / 700).toFixed(4)}`);
+
+  check('each week peels its own sales off the running total', (() => {
+    return line[12].soldToDate === 500 && line[11].soldToDate === 490 && line[0].soldToDate === 380;
+  })(), `${line[0].soldToDate} … ${line[12].soldToDate}`);
+
+  /* A brand that is selling can only ever have sold a larger share of what it
+   * stocked, so the line rises. That is what makes it readable as progress. */
+  check('a brand that keeps selling climbs through the quarter',
+    line.every((p, i) => i === 0 || p.rate >= line[i - 1].rate));
+
+  check('the rate is sold over sold-plus-on-hand at that week',
+    near(line[0].rate, 380 / (380 + 330)));
+
+  /* The point of choosing this series over the weekly one: these values are in
+   * the range the bands were written for. Shopify's weekly rate for the same
+   * brand is a few per cent and would grade "below benchmark" every week. */
+  check('the line sits where the benchmark bands can grade it',
+    line.every((p) => bandFor(p.rate) != null)
+    && bandFor(line[12].rate).key === 'healthy',
+    bandFor(line[12].rate).key);
+
+  // --- the edges ----------------------------------------------------------
+  check('no weeks is no line', runningLifetime({ weeks: [], unitsSoldLifetime: 5, unitsOnHand: 5 }).length === 0);
+  check('called with nothing at all it does not throw', runningLifetime().length === 0);
+
+  /* Missing is not the same as bad. A running total that goes negative means
+   * the lifetime figure and the weekly series disagree, and a fabricated 0%
+   * would be graded "below benchmark" — a claim about the brand made out of a
+   * gap in the data. */
+  check('a series that outruns the lifetime total reports missing, not zero', (() => {
+    const bad = runningLifetime({
+      weeks: [{ week: '2026-09-07', unitsSold: 900, unitsOnHand: 10 },
+              { week: '2026-09-14', unitsSold: 900, unitsOnHand: 10 }],
+      unitsSoldLifetime: 100, unitsOnHand: 10,
+    });
+    return bad[0].rate === null && bandFor(bad[0].rate) === null;
+  })());
+
+  check('a brand with nothing sold and nothing on hand has no rate', (() => {
+    const none = runningLifetime({
+      weeks: [{ week: '2026-09-07', unitsSold: 0, unitsOnHand: 0 }],
+      unitsSoldLifetime: 0, unitsOnHand: 0,
+    });
+    return none[0].rate === null;
+  })());
+
+  check('weeks arriving out of order are sorted before anything is peeled', (() => {
+    const shuffled = [weeks[5], weeks[0], weeks[12], weeks[3]];
+    const l = runningLifetime({ shuffled: 0, weeks: shuffled, unitsSoldLifetime: 500, unitsOnHand: 200 });
+    return l.map((p) => p.week).join() === [weeks[0], weeks[3], weeks[5], weeks[12]].map((w) => w.week).join();
+  })());
+
+  /* Stock taken in mid-quarter is already in the week's ending inventory, so
+   * the denominator rises on the week it arrived and the rate dips — which is
+   * the truth about a brand that just took delivery, not a bug. */
+  check('an intake mid-quarter shows as a dip, not a climb', (() => {
+    const w = [
+      { week: '2026-10-05', unitsSold: 10, unitsOnHand: 40 },
+      { week: '2026-10-12', unitsSold: 10, unitsOnHand: 200 },   // 170 units arrived
+      { week: '2026-10-19', unitsSold: 10, unitsOnHand: 190 },
+    ];
+    const l = runningLifetime({ weeks: w, unitsSoldLifetime: 100, unitsOnHand: 190 });
+    return l[1].rate < l[0].rate;
+  })(), 'intake dip');
+}
+
 /* ---- GraphQL documents ----------------------------------------------------
  * Every query in lib/ is a JS template literal, so a JS comment inside one
  * looks fine to Node, to esbuild and to every mocked test — and then Shopify

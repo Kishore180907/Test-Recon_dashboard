@@ -16,11 +16,48 @@
  */
 
 import { fetchBrandTrend } from '../../lib/brandtrend.js';
-import { getBrandTrend, setBrandTrend } from '../../lib/repo.js';
+import { runningLifetime, bandFor } from '../../lib/sellthrough.js';
+import { getBrandTrend, setBrandTrend, getSellThrough } from '../../lib/repo.js';
 import { todayLocal } from '../../lib/timezone.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TTL_MS = Number(process.env.TREND_TTL_MS) || 60 * 60 * 1000;
+
+/**
+ * The gradeable line: what this brand's LIFETIME sell-through was at the end
+ * of each week. See runningLifetime() in lib/sellthrough.js for why the weekly
+ * rate Shopify reports is the wrong series to grade.
+ *
+ * Computed here rather than inside fetchBrandTrend, and deliberately: the
+ * lifetime anchor comes from the sell-through report, which has its own cache
+ * and its own TTL. Folding it into the cached trend would pin the line to
+ * whatever the lifetime figure was when that brand's chart was first opened,
+ * and an hour later the line would no longer land on the number in the row
+ * that opens it.
+ *
+ * Returns null when there is no sell-through report to anchor to — the chart
+ * then simply has no lifetime line, rather than one drawn from a guess.
+ */
+async function lifetimeLineFor(brand, weeks) {
+  const cached = await getSellThrough().catch(() => null);
+  const row = cached?.report?.brands?.find((b) => b.brand === brand);
+  if (!row) return null;
+
+  const line = runningLifetime({
+    weeks,
+    unitsSoldLifetime: row.unitsSoldLifetime,
+    unitsOnHand: row.unitsOnHand,
+  });
+
+  return {
+    line: line.map((p) => ({ ...p, band: bandFor(p.rate)?.key ?? null })),
+    rate: row.lifetimeRate,
+    band: bandFor(row.lifetimeRate)?.key ?? null,
+    unitsSoldLifetime: row.unitsSoldLifetime,
+    unitsOnHand: row.unitsOnHand,
+    anchoredAt: cached.at || null,
+  };
+}
 
 const json = (code, body) =>
   new Response(JSON.stringify(body), {
@@ -41,7 +78,10 @@ export default async (req) => {
   if (!force) {
     const hit = await getBrandTrend(brand);
     if (hit?.report?.end === end && Date.now() - (hit.at || 0) < TTL_MS) {
-      return json(200, { available: true, cached: true, builtAt: hit.at, ...hit.report });
+      return json(200, {
+        available: true, cached: true, builtAt: hit.at, ...hit.report,
+        lifetime: await lifetimeLineFor(brand, hit.report.weeks),
+      });
     }
   }
 
@@ -59,12 +99,16 @@ export default async (req) => {
       console.log(`[brandtrend] cache write skipped: ${err.message}`);
     }
 
-    return json(200, { available: true, cached: false, builtAt: at, ...report });
+    return json(200, {
+      available: true, cached: false, builtAt: at, ...report,
+      lifetime: await lifetimeLineFor(brand, report.weeks),
+    });
   } catch (err) {
     const hit = await getBrandTrend(brand).catch(() => null);
     if (hit?.report) {
       return json(200, {
         available: true, cached: true, stale: true, builtAt: hit.at, ...hit.report,
+        lifetime: await lifetimeLineFor(brand, hit.report.weeks),
       });
     }
     return json(502, { error: String(err?.message || err) });

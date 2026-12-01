@@ -201,6 +201,31 @@ Two ShopifyQL queries per brand, cached in Blobs one key per brand (`TREND_TTL_M
 
 **The vendor name reaches a ShopifyQL string literal**, which makes this the one place in the app where user-controlled text meets a query language. `escapeVendor()` doubles single quotes and refuses anything carrying a backslash, a double quote, a newline or a control character. A brand nobody can chart is a far smaller problem than a query somebody else gets to finish writing. The blank-vendor group cannot be charted at all — `product_vendor = ''` matches nothing in ShopifyQL — so it says so rather than drawing a flat line at zero that reads as "this brand is dead".
 
+#### Clicking the health: the lifetime line
+
+The percentage and band word in the **Lifetime** column are their own control. Clicking them lifts that brand out of the table into a transparent panel over it — transparent on purpose, so the row the number came from stays readable behind the glass and the line is never separated from the figure it belongs to. Clicking anywhere else in the row still folds out the thirteen-week units chart underneath; the two do not fire together.
+
+**The line is the running lifetime rate, not Shopify's weekly one.** That choice is the whole design:
+
+> Shopify reports a `sell_through_rate` per week, and it is a *window* figure — one week's sales against the entire standing shelf. Over thirty days this store's best brand came out at 29.8% and most sat between 6% and 9%; over a single week it is lower again. Drawing that and heat-colouring it with the 80/60/40 bands would paint every brand in the building solid red and say nothing at all.
+
+So `runningLifetime()` in `lib/sellthrough.js` reconstructs the gradeable figure — what the brand's lifetime sell-through *was* at the end of each week:
+
+```
+soldToDate(w) = lifetime sold − everything sold in the weeks after w
+rate(w)       = soldToDate(w) / (soldToDate(w) + onHand(w))
+```
+
+It is not an approximation. `onHand` is the real ending inventory for that week, so stock taken in mid-quarter raises the denominator on the week it actually arrived. The **last point is the brand's current lifetime rate** — the number printed in the cell that opened the chart — and the selftest pins that, because a chart contradicting the row it came from is worse than no chart.
+
+A running total that goes negative means the lifetime figure and the weekly series disagree; that week reports **missing**, not zero. `bandFor()` already refuses to grade a brand it has no rate for, and a fabricated 0% would be graded *Below benchmark* — a claim about the brand invented out of a gap in the data.
+
+**The heat.** One SVG gradient stop per point, each in its own band's colour, so the stroke changes hue exactly where the rate crosses a threshold rather than at some midpoint between samples. The four thresholds are also drawn as dashed guides in their own colours and labelled, so the grade never rests on hue alone. The y-axis is always the full 0–100%: zooming to a brand's own range would make one sitting flat at 12% look like one climbing steeply, and position against a fixed benchmark is the entire point.
+
+**A fall has two causes and only one is bad news.** A lifetime rate drops when a brand stops selling *or* when it takes delivery, and both look identical. Louis Vuitton sits at 82% for twelve weeks and then reads 36.7% — because 767 units landed. The panel names the biggest intake of the quarter rather than leaving it for whoever thinks to hover a dot. Worded by position: a mid-quarter jump is stated plainly as stock arriving, while a jump at the **final** point is only ever described as the shelf being bigger — that point's on-hand is the live figure from the sell-through report rather than that week's ending inventory, so a jump there is as likely to be the gap between two readings as a delivery.
+
+Computed in `netlify/functions/brandtrend.mjs` rather than inside `fetchBrandTrend`, deliberately: the lifetime anchor comes from the sell-through report, which has its own cache and TTL. Folding it into the cached trend would pin the line to whatever the lifetime figure was when that brand's chart was first opened, and an hour later it would no longer land on the number in the row. No extra Shopify calls either way — the weekly rate was already being fetched.
+
 ### Date ranges and comparisons
 
 Added 2026-10-02, matching Shopify's own controls. The arithmetic lives in `public/ranges.js` — a module rather than inline script, so the test suite imports the same code the page runs instead of a copy of it.
@@ -346,7 +371,7 @@ lib/timezone.js      store-local dates — every date in the app is New York, no
 fixtures/sample-orders.js   34 real non-POS orders + 6 POS, Aug 11–17
 fixtures/sample-meta.js     matching Meta campaign-days, in raw Graph API shape
 
-scripts/selftest.js         424 unit checks, no credentials needed
+scripts/selftest.js         436 unit checks, no credentials needed
 scripts/smoke.js            32 end-to-end checks against the real handlers
 scripts/dev-server.js       runs the real function handlers locally against ./.blobs
 scripts/capture-guide.mjs   regenerates the guide screenshots
@@ -367,6 +392,7 @@ netlify.toml         build, function timeouts, the cron, security headers
 | What a shared report shows | `lib/reportpage.js` for the page, `lib/report.js` for what is frozen into it |
 | What counts as a paid click | `classifyTouch()` in `lib/budget.js` — nothing else decides it |
 | Note limits — size, count, image types | the exported constants at the top of `lib/notes.js` |
+| The benchmark bands, and the health chart's line | `STR_BANDS` and `runningLifetime()` in `lib/sellthrough.js` |
 | How a budget is recommended | `recommend()` in `lib/budget.js`, plus the `BUDGET_*` environment variables |
 | What a shared link carries | `public/viewstate.js` — both the dashboard and the report's live link use it |
 | Guide screenshots | `npm run guide:capture` against a local dev server |

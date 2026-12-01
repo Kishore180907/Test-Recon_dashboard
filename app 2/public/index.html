@@ -780,6 +780,59 @@
     .guide figcaption { position: sticky; left: 0; }
   }
 
+  /* ---------- Sell-through: the health popup ----------
+     Clicking the health cell lifts the brand's lifetime sell-through out of
+     the table and over it. Transparent on purpose: the row it came from stays
+     readable behind the glass, so the line and the number it belongs to are
+     never separated. */
+  .strpop-scrim {
+    position: fixed; inset: 0; z-index: 88; display: none;
+    background: color-mix(in srgb, var(--plane) 38%, transparent);
+    -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  }
+  .strpop-scrim.open { display: block; }
+  .strpop {
+    position: fixed; inset: 0; z-index: 89; display: none;
+    place-items: center; padding: 24px; pointer-events: none;
+  }
+  .strpop.open { display: grid; }
+  .strpop-card {
+    pointer-events: auto;
+    width: min(760px, calc(100vw - 32px));
+    border-radius: 16px; padding: 20px 22px 16px;
+    /* Deliberately thinner than a .card: the point is to read the table
+       through it. */
+    background: color-mix(in srgb, var(--surface-solid) 72%, transparent);
+    border: 1px solid var(--border); border-top-color: var(--glass-edge);
+    -webkit-backdrop-filter: saturate(160%) blur(22px); backdrop-filter: saturate(160%) blur(22px);
+    box-shadow: var(--shadow-lift);
+  }
+  .strpop-top { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 2px; }
+  .strpop-top h3 { margin: 0; font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
+  .strpop-now { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); }
+  .strpop-now b { font-variant-numeric: tabular-nums; }
+  .strpop-close {
+    margin-left: auto; background: transparent; border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text-secondary); font: inherit; font-size: 12px;
+    padding: 4px 10px; cursor: pointer;
+  }
+  .strpop-close:hover { background: var(--wash); color: var(--text-primary); }
+  .strpop svg { width: 100%; height: 230px; display: block; margin-top: 10px; }
+  .strpop .gridline { stroke: var(--grid); stroke-width: 1; }
+  .strpop .bandline { stroke-dasharray: 3 4; stroke-width: 1; opacity: .5; }
+  .strpop .tick { fill: var(--text-muted); font-size: 10.5px; }
+  .strpop-key { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 6px; font-size: 11px; }
+  .strpop-key span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+  .strpop-key i { width: 9px; height: 9px; border-radius: 3px; }
+  .strpop-note { margin: 9px 0 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5; }
+  .strpop-msg { margin: 18px 0; font-size: 13px; color: var(--text-muted); text-align: center; }
+
+  /* The health cell is its own control inside a row that is already one. */
+  #st-table td.band-cell { cursor: zoom-in; }
+  #st-table td.band-cell:hover .band .pct { text-decoration: underline; text-underline-offset: 3px; }
+
+  @media (max-width: 620px) { .strpop svg { height: 190px; } .strpop-card { padding: 16px; } }
+
   /* ---------- Order notes ----------
      What somebody knows about an order that Shopify does not. Folds open
      beneath its own row, so the note is read against the order it is about
@@ -1545,6 +1598,22 @@
   </header>
   <div class="jdrawer-body" id="j-body"></div>
 </aside>
+
+<!-- The brand health chart. Opened by clicking the health cell in the
+     sell-through table; transparent so the row stays readable behind it. -->
+<div class="strpop-scrim" id="strpop-scrim"></div>
+<div class="strpop" id="strpop" role="dialog" aria-modal="true" aria-labelledby="strpop-title">
+  <div class="strpop-card">
+    <div class="strpop-top">
+      <div>
+        <h3 id="strpop-title">Brand</h3>
+        <p class="strpop-now" id="strpop-now">&nbsp;</p>
+      </div>
+      <button class="strpop-close" id="strpop-close">Close</button>
+    </div>
+    <div id="strpop-body"><p class="strpop-msg">Loading…</p></div>
+  </div>
+</div>
 
 <!-- A note's screenshot, full size. Closed by a click anywhere or Escape. -->
 <div class="shotbox" id="shotbox" role="dialog" aria-modal="true" aria-label="Screenshot">
@@ -3212,7 +3281,8 @@ function renderStRows() {
     return `<tr class="st-row" data-brand="${esc(b.brand)}" tabindex="0" role="button"
                 aria-expanded="false" title="Show this brand week by week">
       <td><span class="st-caret" aria-hidden="true">▸</span><b>${esc(b.brand)}</b></td>
-      <td class="band-cell ${esc(b.band || '')}">
+      <td class="band-cell ${esc(b.band || '')}" role="button" tabindex="0"
+          title="Show this brand's lifetime sell-through week by week">
         <span class="band" title="${esc(bandNote[b.band] || '')}">
           <i></i><span class="pct">${pct(b.lifetimeRate)}</span>
           <span class="word">${esc(bandWord[b.band] || '')}</span>
@@ -3244,6 +3314,204 @@ function renderStRows() {
  *  guessing which line belongs to which. The stock line is dashed and sits
  *  behind — it is context for the solid line, not a competing claim.
  * ======================================================================== */
+/* ===========================================================================
+ *  BRAND HEALTH — the chart behind the health cell
+ *  -------------------------------------------------------------------------
+ *  Clicking the health cell lifts one brand's LIFETIME sell-through out of the
+ *  table and draws it week by week, heat-coloured by the benchmark band each
+ *  point falls in.
+ *
+ *  Why the lifetime line and not the weekly rate Shopify reports: the weekly
+ *  rate is a window figure — one week's sales against the whole standing shelf
+ *  — and over a week it comes out in the low single digits for every brand in
+ *  the building. Painting that with the 80/60/40 heat would show a wall of red
+ *  and say nothing. The lifetime line is the series those bands were written
+ *  for, so the colour on this chart means exactly what the dot in the row
+ *  means, and the line ends on the number printed in the cell that opened it.
+ *  runningLifetime() in lib/sellthrough.js does the reconstruction.
+ * ========================================================================= */
+
+const BAND_COLOR = {
+  excellent: 'var(--good)',
+  healthy: 'var(--series-online)',
+  luxury: 'var(--warning)',
+  watch: 'var(--critical)',
+};
+const BAND_WORD = {
+  excellent: 'Excellent', healthy: 'Healthy',
+  luxury: 'Luxury norm', watch: 'Below benchmark',
+};
+/* The thresholds, as the bands define them. Drawn as guides so the colour is
+ * never the only thing carrying the grade. */
+const BAND_EDGES = [
+  { at: 0.80, key: 'excellent' },
+  { at: 0.60, key: 'healthy' },
+  { at: 0.40, key: 'luxury' },
+];
+
+const popState = { brand: null, seq: 0 };
+
+function closeStrPop() {
+  $('#strpop').classList.remove('open');
+  $('#strpop-scrim').classList.remove('open');
+  popState.brand = null;
+}
+
+async function openStrPop(brand) {
+  if (!brand) return;
+  popState.brand = brand;
+  const seq = (popState.seq += 1);
+
+  $('#strpop-title').textContent = brand;
+  $('#strpop-now').textContent = 'Reading the last thirteen weeks…';
+  $('#strpop-body').innerHTML = '<p class="strpop-msg">Loading…</p>';
+  $('#strpop').classList.add('open');
+  $('#strpop-scrim').classList.add('open');
+  $('#strpop-close').focus();
+
+  try {
+    const end = state.end || state.today;
+    const res = await fetch(
+      `/api/brand-trend?brand=${encodeURIComponent(brand)}&end=${encodeURIComponent(end)}`,
+      { credentials: 'same-origin' });
+    const body = await res.json().catch(() => ({}));
+    if (seq !== popState.seq) return;              // a later brand won the race
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+
+    if (body.unavailable === 'no-vendor') {
+      return popMessage('These products have no brand set in Shopify, so there is nothing to chart.');
+    }
+    if (!body.available) return popMessage('Shopify could not report history for this brand.');
+    if (!body.lifetime?.line?.length) {
+      /* The weekly history loaded but there is no sell-through report to
+       * anchor the lifetime figure to. Better to say so than to draw the
+       * weekly rate and let the heat grade it. */
+      return popMessage('No lifetime figure to anchor this to yet — open the sell-through panel first.');
+    }
+    drawStrPop(brand, body);
+  } catch (err) {
+    if (seq !== popState.seq) return;
+    popMessage(`Could not load this brand. ${err.message}`);
+  }
+}
+
+function popMessage(msg) {
+  $('#strpop-now').textContent = '';
+  $('#strpop-body').innerHTML = `<p class="strpop-msg">${esc(msg)}</p>`;
+}
+
+function drawStrPop(brand, body) {
+  const pts = body.lifetime.line.filter((p) => p.rate != null);
+  if (!pts.length) return popMessage('No weeks with a usable rate in this range.');
+
+  const now = pts[pts.length - 1];
+  const first = pts[0];
+  const move = (now.rate - first.rate) * 100;
+
+  /* A lifetime rate falls for two completely different reasons: the brand
+   * stopped selling, or it took delivery. Both look identical on the line, and
+   * only one is bad news. Louis Vuitton dropping 32 points in a week because
+   * 369 units arrived reads as a collapse unless the chart says otherwise, so
+   * the biggest intake of the quarter is named rather than left for whoever
+   * thinks to hover a dot. */
+  let biggest = null;
+  for (let i = 1; i < pts.length; i += 1) {
+    const took = pts[i].onHand - pts[i - 1].onHand + (pts[i].soldToDate - pts[i - 1].soldToDate);
+    if (took > 0 && (!biggest || took > biggest.units)) {
+      /* The final point's on-hand is the brand's CURRENT figure, taken from the
+       * sell-through report rather than from that week's ending inventory —
+       * which is what makes the line land on the number in the row. The two
+       * are the same reading when both were built for the same day, and when
+       * they were not, a jump at the last point is as likely to be the gap
+       * between them as a delivery. So that one is worded as what is certain:
+       * the shelf is bigger. Every earlier week comes purely from the weekly
+       * series, where an intake claim is safe. */
+      biggest = { units: took, week: pts[i].week, last: i === pts.length - 1 };
+    }
+  }
+  /* Only worth saying when the intake is big enough to be the story — a tenth
+   * of what is on the shelf now. Below that it is ordinary restocking. */
+  const notable = biggest && now.onHand > 0 && biggest.units >= now.onHand * 0.1;
+
+  $('#strpop-now').innerHTML =
+    `Lifetime sell-through <b>${esc(pct(now.rate))}</b> · ${esc(BAND_WORD[now.band] || '')}` +
+    ` · <b>${move >= 0 ? '+' : ''}${move.toFixed(1)}pt</b> across the quarter` +
+    (notable
+      ? ` · shelf up <b>${esc(int(biggest.units))}</b> units in the week of ${esc(fmtDay(biggest.week))}`
+      : '');
+
+  const W = 700, H = 230, L = 42, R = 12, T = 14, B = 26;
+  const iw = W - L - R, ih = H - T - B;
+
+  /* Always the full 0–100% scale. Zooming to the brand's own range would make
+   * a brand sitting flat at 12% look like one climbing steeply, and the whole
+   * point of this chart is where it sits against a fixed benchmark. */
+  const x = (i) => (pts.length === 1 ? L + iw / 2 : L + (i / (pts.length - 1)) * iw);
+  const y = (v) => T + ih - v * ih;
+
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((f) =>
+    `<line class="gridline" x1="${L}" y1="${y(f).toFixed(1)}" x2="${W - R}" y2="${y(f).toFixed(1)}" />` +
+    `<text class="tick" x="${L - 7}" y="${(y(f) + 3.5).toFixed(1)}" text-anchor="end">${Math.round(f * 100)}%</text>`
+  ).join('');
+
+  // The band edges, each dashed in its own colour and labelled.
+  const edges = BAND_EDGES.map((e) =>
+    `<line class="bandline" x1="${L}" y1="${y(e.at).toFixed(1)}" x2="${W - R}" y2="${y(e.at).toFixed(1)}" stroke="${BAND_COLOR[e.key]}" />` +
+    `<text class="tick" x="${W - R - 2}" y="${(y(e.at) - 4).toFixed(1)}" text-anchor="end" fill="${BAND_COLOR[e.key]}">${esc(BAND_WORD[e.key])}</text>`
+  ).join('');
+
+  /* The heat. A gradient along the line with a stop at every point, each in
+   * its own band's colour, so the stroke changes hue exactly where the rate
+   * crosses a threshold rather than at an arbitrary midpoint. */
+  const gid = `strheat-${Math.random().toString(36).slice(2, 9)}`;
+  const stops = pts.map((p, i) =>
+    `<stop offset="${pts.length === 1 ? 0 : (i / (pts.length - 1)) * 100}%" stop-color="${BAND_COLOR[p.band] || 'var(--text-muted)'}" />`
+  ).join('');
+
+  const path = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.rate).toFixed(1)}`).join(' ');
+  const area = `${L},${(T + ih).toFixed(1)} ${path} ${(x(pts.length - 1)).toFixed(1)},${(T + ih).toFixed(1)}`;
+
+  const dots = pts.map((p, i) =>
+    `<circle cx="${x(i).toFixed(1)}" cy="${y(p.rate).toFixed(1)}" r="${i === pts.length - 1 ? 4.5 : 2.6}"
+       fill="${BAND_COLOR[p.band] || 'var(--text-muted)'}"><title>${esc(fmtDay(p.week))} · ${esc(pct(p.rate))} · ${esc(int(p.soldToDate))} sold, ${esc(int(p.onHand))} on hand</title></circle>`
+  ).join('');
+
+  // First, middle and last week only — thirteen labels collide at this width.
+  const tickIdx = [...new Set([0, Math.floor((pts.length - 1) / 2), pts.length - 1])];
+  const xticks = tickIdx.map((i) =>
+    `<text class="tick" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${
+      i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${esc(fmtDay(pts[i].week))}</text>`
+  ).join('');
+
+  const BAND_ORDER = ['excellent', 'healthy', 'luxury', 'watch'];
+  const bandsSeen = BAND_ORDER.filter((k) => pts.some((p) => p.band === k));
+
+  $('#strpop-body').innerHTML = `
+  <svg viewBox="0 0 ${W} ${H}" role="img"
+       aria-label="Lifetime sell-through for ${esc(brand)}, ${esc(pct(first.rate))} to ${esc(pct(now.rate))} over thirteen weeks">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0">${stops}</linearGradient></defs>
+    ${grid}${edges}
+    <polygon points="${area}" fill="url(#${gid})" opacity="0.13" />
+    <polyline points="${path}" fill="none" stroke="url(#${gid})" stroke-width="2.5"
+              stroke-linejoin="round" stroke-linecap="round" />
+    ${dots}${xticks}
+  </svg>
+  <div class="strpop-key">${bandsSeen.map((k) =>
+    `<span><i style="background:${BAND_COLOR[k]}"></i>${esc(BAND_WORD[k])}</span>`).join('')}</div>
+  <p class="strpop-note">The share of everything ever stocked that had sold, at the end of each week —
+    the figure the benchmark bands grade, not the weekly rate, which runs in low single digits for
+    every brand and would read as a wall of red. The line ends on the ${esc(pct(now.rate))} in the row behind this.
+    ${notable && !biggest.last
+      ? `<b>The dip in the week of ${esc(fmtDay(biggest.week))} is stock arriving, not sales stopping</b> —
+         ${esc(int(biggest.units))} units joined the denominator that week. `
+      : notable
+      ? `<b>The shelf is ${esc(int(biggest.units))} units bigger than the week before</b>, which is what pulls the
+         last point down — a recent delivery, or the live stock count and the weekly series having been read at
+         different moments. Either way it is the denominator moving, not sales. `
+      : ''}Hover any point for the units behind it.
+    ${body.stale ? ' Shopify was unreachable, so this is the last good reading.' : ''}</p>`;
+}
+
 const btState = { brand: null, metric: 'units', data: null, loading: false, seq: 0 };
 
 const BT_SOLD = 'var(--cat-1)';   // what left the building — the line being read
@@ -3880,13 +4148,21 @@ $$('#st-table thead th[data-sort]').forEach((th) => th.addEventListener('click',
  * hundreds of times for a table this size. */
 $('#st-body').addEventListener('click', (e) => {
   const tr = e.target.closest('tr.st-row');
-  if (tr) toggleBrandTrend(tr);
+  if (!tr) return;
+  /* The health cell is its own control inside a row that is already one.
+   * Clicking it opens the lifetime chart over the table; clicking anywhere
+   * else in the row still folds out the week-by-week one underneath. Without
+   * this both would fire and the fold would push the row out from under the
+   * popup that is describing it. */
+  if (e.target.closest('td.band-cell')) { openStrPop(tr.dataset.brand); return; }
+  toggleBrandTrend(tr);
 });
 $('#st-body').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const tr = e.target.closest('tr.st-row');
   if (!tr) return;
   e.preventDefault();   // Space would otherwise scroll the page out from under it.
+  if (e.target.closest('td.band-cell')) { openStrPop(tr.dataset.brand); return; }
   toggleBrandTrend(tr);
 });
 $('#st-close').addEventListener('click', closeBrandTrend);
@@ -4314,9 +4590,13 @@ function closeShare() {
 $('#share-open').addEventListener('click', () => openShare(null));
 
 /* Innermost first: a right-click menu open over the dialog closes alone. */
+$('#strpop-close').addEventListener('click', closeStrPop);
+$('#strpop-scrim').addEventListener('click', closeStrPop);
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('#shotbox').classList.contains('open')) { closeShot(); return; }
+  if ($('#strpop').classList.contains('open')) { closeStrPop(); return; }
   if ($('#ctxmenu').classList.contains('open')) { closeCtx(); return; }
   if (!$('#shbox').hidden) closeShare();
   else if (noteState.openOrder) closeNotes();
