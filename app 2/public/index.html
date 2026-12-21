@@ -262,7 +262,7 @@
   /* The two range selects. Styled to match .btn rather than left native, so
      the control bar reads as one row; appearance:none would lose the caret on
      some platforms, so the padding leaves room for the native one. */
-  .controls select {
+  .controls select, .st-cmpbar select, .st-chartbox select {
     background: transparent; color: var(--text-secondary);
     border: 1px solid var(--border); border-radius: 8px;
     font: inherit; font-size: 12.5px; padding: 5px 8px; cursor: pointer;
@@ -507,6 +507,28 @@
   .bt-chart text { fill: var(--text-muted); font-size: 10.5px; }
   .bt-chart .bt-axis { font-size: 10.5px; }
   .bt-msg { margin: 6px 2px; font-size: 12px; color: var(--text-muted); }
+
+  /* ---- comparison window + charts ---- */
+  .st-cmpbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    margin: 0 0 12px; font-size: 12px; color: var(--text-secondary);
+  }
+  .st-cmpbar input[type="date"] { max-width: 140px; }
+  .st-cmpbar .sub { font-size: 11px; color: var(--text-muted); }
+  .st-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0 0 14px; }
+  .st-chartbox { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px 6px; }
+  .st-chartbox select { max-width: 220px; }
+  .st-line { width: 100%; height: 220px; display: block; }
+  .st-heat { width: 100%; display: block; }
+  .st-line text, .st-heat text { fill: var(--text-muted); font-size: 10.5px; }
+  .st-heat .hm-label { cursor: pointer; }
+  .st-heat .hm-label:hover { fill: var(--text-primary); }
+  .st-heat-scale { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin: 4px 0 2px; }
+  .st-heat-scale i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; background: var(--cat-1); }
+  .st-delta { display: block; font-size: 10.5px; }
+  .st-delta.up { color: var(--good); }
+  .st-delta.down { color: var(--critical); }
+  #st-table th.grp { text-align: center; font-size: 10.5px; color: var(--text-muted); border-bottom: 1px solid var(--grid); }
 
   .chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .chip {
@@ -1473,6 +1495,58 @@
 
     <div class="strip st-strip" id="st-totals"></div>
 
+    <!-- The comparison window. 30d/60d/90d above fill the range; typing dates
+         makes it custom. Each range is its own /api/sellthrough-range call. -->
+    <div class="st-cmpbar" id="st-cmpbar">
+      <span class="ctl-label">Range</span>
+      <input type="date" id="st-from" aria-label="Range start" />
+      <span class="ctl-label">to</span>
+      <input type="date" id="st-to" aria-label="Range end" />
+      <span class="ctl-label">Compare to</span>
+      <select id="st-cmp" aria-label="Compare sell-through against"></select>
+      <span id="st-cmp-custom" hidden>
+        <input type="date" id="st-cfrom" aria-label="Comparison start" />
+        <span class="ctl-label">to</span>
+        <input type="date" id="st-cto" aria-label="Comparison end" />
+      </span>
+      <button class="btn" id="st-apply">Apply</button>
+      <span class="sub" id="st-range-note"></span>
+    </div>
+
+    <div class="st-charts" id="st-charts" hidden>
+      <div class="st-chartbox">
+        <div class="bt-head">
+          <div>
+            <div class="bt-title" id="st-line-title">Sell-through, day by day</div>
+            <div class="bt-sub" id="st-line-sub"></div>
+          </div>
+          <div class="head-tools">
+            <select id="st-line-brand" aria-label="Brand to chart"></select>
+            <div class="seg" id="st-line-metric" role="group" aria-label="Measure">
+              <button type="button" data-metric="rate" aria-pressed="true">Sell-through %</button>
+              <button type="button" data-metric="units" aria-pressed="false">Units sold</button>
+            </div>
+          </div>
+        </div>
+        <div class="bt-legend" id="st-line-legend"></div>
+        <svg class="st-line" id="st-line" role="img"></svg>
+      </div>
+      <div class="st-chartbox">
+        <div class="bt-head">
+          <div>
+            <div class="bt-title">Units sold per day, by brand</div>
+            <div class="bt-sub" id="st-heat-sub">Top 20 brands by units sold. Click a brand name to chart it above.</div>
+          </div>
+          <div class="seg" id="st-heat-which" role="group" aria-label="Which range">
+            <button type="button" data-which="a" aria-pressed="true">Range</button>
+            <button type="button" data-which="b" aria-pressed="false">Comparison</button>
+          </div>
+        </div>
+        <svg class="st-heat" id="st-heat" role="img"></svg>
+        <div class="st-heat-scale" id="st-heat-scale"></div>
+      </div>
+    </div>
+
     <details class="fold note">
     <summary>How to read these columns</summary>
     <p class="st-note">
@@ -1481,6 +1555,10 @@
       pick and is deliberately <em>not</em> graded: measured over 30 days against standing
       stock, a healthy brand still reads single digits, and grading that would mark the
       whole book as failing.
+      <b>Range</b> and <b>Compare</b> are the dates in the bar above the charts; the
+      compare column shows the change in percentage points. <b>Units sold</b> splits the
+      range by channel: POS is Point of Sale, Draft is the Draft Orders channel, and
+      Online is every other channel (Online Store, Shop, Shopify Mobile, StockX, Meta).
       <b>Click any brand</b> to open its last thirteen weeks — units sold against the
       stock still sitting behind them.
     </p>
@@ -1490,9 +1568,18 @@
       <table id="st-table">
         <thead>
           <tr>
+            <th colspan="4"></th>
+            <th class="grp" colspan="3">Units sold in range</th>
+            <th colspan="5"></th>
+          </tr>
+          <tr>
             <th data-sort="brand">Brand</th>
             <th data-sort="lifetimeRate">Lifetime<span class="arr"></span></th>
-            <th data-sort="windowRate">Window<span class="arr"></span></th>
+            <th data-sort="windowRate">Range<span class="arr"></span></th>
+            <th data-sort="cmpDelta" title="Sell-through in the comparison window, and the change in points">Compare<span class="arr"></span></th>
+            <th data-sort="online" class="num" title="Every digital channel: Online Store, Shop, Shopify Mobile, StockX, Facebook &amp; Instagram…">Online<span class="arr"></span></th>
+            <th data-sort="draft" class="num" title="Draft Orders channel">Draft<span class="arr"></span></th>
+            <th data-sort="pos" class="num" title="Point of Sale">POS<span class="arr"></span></th>
             <th data-sort="daysRemaining" class="num">Days left<span class="arr"></span></th>
             <th data-sort="unitsOnHand" class="num">On hand<span class="arr"></span></th>
             <th data-sort="capitalOnHand" class="num">Capital<span class="arr"></span></th>
@@ -3159,7 +3246,14 @@ function openBgOrders(key, keepOpen = false) {
   if (scroller) detail.querySelector('.bg-orders').style.width = `${scroller.clientWidth}px`;
 }
 
-const stState = { open: false, days: 30, sort: 'capitalOnHand', dir: -1, data: null, loading: false };
+const stState = {
+  open: false, days: 30, sort: 'capitalOnHand', dir: -1, data: null, loading: false,
+  /* The comparison window: range A (from/to) against range B (compare mode).
+   * `a` and `b` are /api/sellthrough-range answers, null until loaded. */
+  from: null, to: null, cmpMode: 'prev_period', cfrom: null, cto: null,
+  a: null, b: null, rangeSeq: 0,
+  lineBrand: '__all', lineMetric: 'rate', heatWhich: 'a',
+};
 
 const pct = (v, dp = 1) => (v == null ? '—' : `${(v * 100).toFixed(dp)}%`);
 const compactMoney = (n) => {
@@ -3239,10 +3333,42 @@ function renderStRows() {
   const days = String(stState.days);
   const q = ($('#st-search').value || '').trim().toLowerCase();
 
+  const aBy = new Map((stState.a?.brands || []).map((x) => [x.brand, x]));
+  const bBy = new Map((stState.b?.brands || []).map((x) => [x.brand, x]));
   const rows = d.brands
     .filter((b) => !q || b.brand.toLowerCase().includes(q))
-    .map((b) => ({ ...b, windowRate: b.windows[days]?.rate ?? null,
-                   windowSold: b.windows[days]?.unitsSold ?? 0 }));
+    .map((b) => {
+      /* Until the range has loaded, fall back to the preset window so the
+       * column is never blank. */
+      const a = aBy.get(b.brand);
+      const c = bBy.get(b.brand);
+      const windowRate = stState.a ? (a?.rate ?? null) : (b.windows[days]?.rate ?? null);
+      const cmpRate = stState.b ? (c?.rate ?? null) : null;
+      return {
+        ...b, windowRate, cmpRate,
+        windowSold: stState.a ? (a?.unitsSold ?? 0) : (b.windows[days]?.unitsSold ?? 0),
+        cmpSold: c?.unitsSold ?? 0,
+        cmpDelta: windowRate != null && cmpRate != null ? windowRate - cmpRate : null,
+        online: a?.channels.online ?? null, draft: a?.channels.draft ?? null, pos: a?.channels.pos ?? null,
+        cOnline: c?.channels.online, cDraft: c?.channels.draft, cPos: c?.channels.pos,
+      };
+    });
+  const winLabel = stState.a ? `${daysBetween(stState.a.start, stState.a.end)}d` : `${stState.days}d`;
+  const unitCell = (v, before) => {
+    if (v == null) return '<td class="num">—</td>';
+    const vs = stState.b && before != null ? `<span class="sub">vs ${int(before)}</span>` : '';
+    return `<td class="num st-win">${int(v)}${vs}</td>`;
+  };
+  const cmpCell = (r) => {
+    if (!stState.b) return '<td class="st-win">—</td>';
+    if (r.cmpRate == null) return `<td class="st-win">—<span class="sub">${int(r.cmpSold)} units</span></td>`;
+    const pts = r.cmpDelta == null ? '' : (() => {
+      const v = r.cmpDelta * 100;
+      if (Math.abs(v) < 0.05) return '<span class="st-delta">no change</span>';
+      return `<span class="st-delta ${v > 0 ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)} pts</span>`;
+    })();
+    return `<td class="st-win">${pct(r.cmpRate)}<span class="sub">${int(r.cmpSold)} units</span>${pts}</td>`;
+  };
 
   const key = stState.sort;
   rows.sort((a, x) => {
@@ -3289,7 +3415,9 @@ function renderStRows() {
         </span>
         <span class="ratebar"><i style="width:${lifePctW.toFixed(1)}%"></i></span>
       </td>
-      <td class="st-win">${pct(b.windowRate)}<span class="sub">${int(b.windowSold)} units · ${stState.days}d</span></td>
+      <td class="st-win">${pct(b.windowRate)}<span class="sub">${int(b.windowSold)} units · ${winLabel}</span></td>
+      ${cmpCell(b)}
+      ${unitCell(b.online, b.cOnline)}${unitCell(b.draft, b.cDraft)}${unitCell(b.pos, b.cPos)}
       <td class="num ${slow ? 'st-danger' : ''}">${b.daysRemaining == null ? '—' : int(Math.round(b.daysRemaining))}</td>
       <td class="num">${int(b.unitsOnHand)}</td>
       <td class="num st-cap">${compactMoney(b.capitalOnHand)}</td>
@@ -3298,6 +3426,276 @@ function renderStRows() {
         `<span class="chip ${esc(f.key)}" title="${esc(f.detail)}">${esc(f.label)}</span>`).join('')}</div></td>
     </tr>`;
   }).join('');
+}
+
+/* ===========================================================================
+ *  COMPARISON WINDOW + CHARTS
+ *  -------------------------------------------------------------------------
+ *  Range A is what the 30d/60d/90d buttons (or typed dates) pick; range B is
+ *  the compare menu, using the same comparisonRange() as the page header.
+ *  Each is one /api/sellthrough-range call, fetched one after the other so
+ *  the rate-limited analytics endpoint sees one query stream.
+ *
+ *  Line chart: one brand (or the whole store), day 1..N of each range on the
+ *  same x axis so the two windows read day against day. Sell-through % is
+ *  CUMULATIVE within the range — sold so far / (sold so far + on hand) — so
+ *  the last point is the Range column's number.
+ *  Heatmap: the top 20 brands by units sold in range A, one cell per day.
+ * ======================================================================== */
+const ST_A = 'var(--cat-1)';
+const ST_B = 'var(--cat-4)';
+
+function stCumRate(sold, stock) {
+  let run = 0;
+  return sold.map((v, i) => {
+    run += v || 0;
+    const den = run + (stock[i] || 0);
+    return den > 0 ? run / den : null;
+  });
+}
+
+/** sold/stock arrays for one brand (or '__all') in one range answer. */
+function stSeries(r, brand) {
+  if (!r) return null;
+  if (brand === '__all') return { sold: r.totals.sold, stock: r.totals.stock };
+  const b = r.brands.find((x) => x.brand === brand);
+  const n = r.days.length;
+  if (!b) return { sold: new Array(n).fill(0), stock: new Array(n).fill(0) };
+  // Brands that sold nothing come back without daily arrays (see lib/sellrange.js).
+  return { sold: b.sold || new Array(n).fill(0), stock: b.stock || new Array(n).fill(b.onHand) };
+}
+
+/** "Dec 1 – Dec 10", with the year once it is not this year's, so a
+ *  previous-year comparison never reads as the same dates twice. */
+function stSpan(r) {
+  const y = (d) => (d.slice(0, 4) === (state.today || '').slice(0, 4) ? '' : `, ${d.slice(0, 4)}`);
+  return `${fmtDay(r.start)} – ${fmtDay(r.end)}${y(r.end)}`;
+}
+
+function stInitRange() {
+  if (stState.to) return;
+  const sel = $('#st-cmp');
+  sel.innerHTML = COMPARISONS.map((c) =>
+    `<option value="${c.key}"${c.key === stState.cmpMode ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
+  stSetDays(stState.days, false);
+}
+
+function stSetDays(days, load = true) {
+  const to = state.end || state.today;
+  stState.to = to;
+  stState.from = shiftDays(to, -(days - 1));
+  $('#st-from').value = stState.from;
+  $('#st-to').value = stState.to;
+  if (load) loadStRanges(false);
+}
+
+async function fetchSellRange(r, force) {
+  const qs = `start=${r.start}&end=${r.end}${force ? '&refresh=1' : ''}`;
+  const res = await fetch(`/api/sellthrough-range?${qs}`, { credentials: 'same-origin' });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body.available ? body : null;
+}
+
+async function loadStRanges(force = false) {
+  const A = { start: stState.from, end: stState.to };
+  if (!A.start || !A.end || A.start > A.end) {
+    $('#st-range-note').textContent = 'Pick a start date on or before the end date.';
+    return;
+  }
+  const B = comparisonRange(stState.cmpMode, A, { start: stState.cfrom, end: stState.cto });
+  // Same cap as the endpoint (MAX_RANGE_DAYS); checked here so a typo does not
+  // cost a round trip or blank the charts already on screen.
+  const tooLong = [A, B].find((r) => r && (r.start > r.end || daysBetween(r.start, r.end) > 92));
+  if (tooLong) {
+    $('#st-range-note').textContent = 'Each range must be 1 to 92 days, start before end.';
+    return;
+  }
+  const seq = (stState.rangeSeq += 1);
+  const note = $('#st-range-note');
+  note.textContent = 'Reading the range from Shopify…';
+  try {
+    const a = await fetchSellRange(A, force);
+    if (seq !== stState.rangeSeq) return;
+    if (B) note.textContent = 'Reading the comparison window…';
+    const b = B ? await fetchSellRange(B, force) : null;
+    if (seq !== stState.rangeSeq) return;
+    stState.a = a;
+    stState.b = b;
+    note.textContent = a
+      ? `${stSpan(A)}${b ? ` vs ${stSpan(B)}` : ''}`
+      : 'Shopify Analytics could not report this range.';
+  } catch (err) {
+    if (seq !== stState.rangeSeq) return;
+    // Keep whatever is on screen; only the note changes.
+    note.textContent = `Could not load the range. ${err.message}`;
+    return;
+  }
+  renderStRows();
+  renderStCharts();
+}
+
+function renderStCharts() {
+  const a = stState.a;
+  $('#st-charts').hidden = !a;
+  if (!a) return;
+
+  // Brand menu: the store, then every brand that sold in either range.
+  const sel = $('#st-line-brand');
+  const names = [...new Set([...a.brands, ...(stState.b?.brands || [])]
+    .filter((x) => x.unitsSold > 0).map((x) => x.brand))];
+  if (stState.lineBrand !== '__all' && !names.includes(stState.lineBrand)) names.unshift(stState.lineBrand);
+  sel.innerHTML = `<option value="__all">All brands</option>` +
+    names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value = stState.lineBrand;
+
+  const hasB = !!stState.b;
+  const whichB = $('#st-heat-which button[data-which="b"]');
+  whichB.disabled = !hasB;
+  if (!hasB && stState.heatWhich === 'b') stState.heatWhich = 'a';
+  $$('#st-heat-which button').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.which === stState.heatWhich)));
+
+  drawStLine();
+  drawStHeat();
+}
+
+const stSvg = (svg) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.innerHTML = '';
+  return (n, attrs = {}, text) => {
+    const e = document.createElementNS(ns, n);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  };
+};
+
+function drawStLine() {
+  const svg = $('#st-line');
+  const a = stState.a, b = stState.b;
+  const brand = stState.lineBrand;
+  const rate = stState.lineMetric === 'rate';
+  const sa = stSeries(a, brand), sb = stSeries(b, brand);
+  const ya = rate ? stCumRate(sa.sold, sa.stock) : sa.sold;
+  const yb = sb ? (rate ? stCumRate(sb.sold, sb.stock) : sb.sold) : null;
+  const label = brand === '__all' ? 'All brands' : brand;
+
+  $('#st-line-title').textContent = `${label} · ${rate ? 'sell-through building up' : 'units sold'}, day by day`;
+  const tot = (arr) => arr.reduce((t, v) => t + (v || 0), 0);
+  $('#st-line-sub').textContent = rate
+    ? 'Cumulative within each range: units sold so far ÷ (sold so far + still on hand). The last point is the Range column.'
+    : `${int(tot(sa.sold))} units in range${sb ? ` vs ${int(tot(sb.sold))} in comparison` : ''}`;
+  $('#st-line-legend').innerHTML =
+    `<span><i style="background:${ST_A}"></i>Range ${esc(stSpan(a))}</span>` +
+    (b ? `<span style="color:${ST_B}"><i class="dash"></i><span style="color:var(--text-secondary)">Comparison ${esc(stSpan(b))}</span></span>` : '');
+
+  const W = svg.clientWidth || 720, H = 220;
+  const M = { t: 12, r: 14, b: 24, l: 48 };
+  const iw = W - M.l - M.r, ih = H - M.t - M.b;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('aria-label', `${label}: ${rate ? 'cumulative sell-through' : 'units sold'} per day, range against comparison`);
+  const mk = stSvg(svg);
+
+  const n = Math.max(ya.length, yb?.length || 0);
+  const vals = [...ya, ...(yb || [])].filter((v) => v != null);
+  const max = rate ? niceMax(Math.max(0.01, ...vals)) : niceMax(Math.max(1, ...vals));
+  const x = (i) => (n <= 1 ? M.l + iw / 2 : M.l + (iw * i) / (n - 1));
+  const y = (v) => M.t + ih - (v / max) * ih;
+  const fmtV = (v) => (v == null ? '—' : rate ? pct(v) : int(v));
+
+  for (const f of [0, 0.5, 1]) {
+    const yy = M.t + ih - f * ih;
+    mk('line', { x1: M.l, x2: M.l + iw, y1: yy, y2: yy, stroke: f === 0 ? 'var(--baseline)' : 'var(--grid)' });
+    mk('text', { x: M.l - 7, y: yy + 4, 'text-anchor': 'end' }, rate ? pct(max * f, 0) : String(Math.round(max * f)));
+  }
+  const path = (arr) => arr.map((v, i) => (v == null ? null : `${x(i).toFixed(1)} ${y(v).toFixed(1)}`))
+    .filter(Boolean).map((p, i) => `${i ? 'L' : 'M'}${p}`).join(' ');
+  if (yb) mk('path', { d: path(yb), fill: 'none', stroke: ST_B, 'stroke-width': 1.75, 'stroke-dasharray': '4 4', 'stroke-linejoin': 'round' });
+  mk('path', { d: path(ya), fill: 'none', stroke: ST_A, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 56))));
+  for (let i = 0; i < n; i += every) {
+    mk('text', { x: x(i), y: H - 6, 'text-anchor': 'middle' }, a.days[i] ? fmtDay(a.days[i]) : `Day ${i + 1}`);
+  }
+
+  const cross = mk('line', { y1: M.t, y2: M.t + ih, stroke: 'var(--baseline)', opacity: 0 });
+  const band = n > 1 ? iw / (n - 1) : iw;
+  for (let i = 0; i < n; i += 1) {
+    const hit = mk('rect', { x: x(i) - band / 2, y: M.t, width: band, height: ih, fill: 'transparent' });
+    hit.addEventListener('mousemove', (e) => {
+      cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', 1);
+      const tip = $('#tooltip');
+      tip.innerHTML = `<div class="tt-day">Day ${i + 1}</div>` +
+        `<div class="tt-row"><i style="background:${ST_A}"></i>${a.days[i] ? esc(fmtDay(a.days[i])) : '—'}<b>${fmtV(ya[i])}</b></div>` +
+        (yb ? `<div class="tt-row"><i style="background:${ST_B}"></i>${b.days[i] ? esc(fmtDay(b.days[i])) : '—'}<b>${fmtV(yb[i])}</b></div>` : '');
+      tip.style.left = `${e.clientX}px`; tip.style.top = `${e.clientY}px`; tip.style.opacity = '1';
+    });
+    hit.addEventListener('mouseleave', () => { cross.setAttribute('opacity', 0); hideTip(); });
+  }
+}
+
+function drawStHeat() {
+  const svg = $('#st-heat');
+  const a = stState.a;
+  const r = stState.heatWhich === 'b' && stState.b ? stState.b : a;
+  const q = ($('#st-search').value || '').trim().toLowerCase();
+  // Rows are always picked from range A, so flipping to the comparison keeps
+  // the same brands in the same order and the two read against each other.
+  const top = a.brands.filter((x) => x.sold && (!q || x.brand.toLowerCase().includes(q))).slice(0, 20);
+  const byName = new Map(r.brands.map((x) => [x.brand, x]));
+  const rows = top.map((t) => ({ brand: t.brand, sold: byName.get(t.brand)?.sold || new Array(r.days.length).fill(0),
+    stock: byName.get(t.brand)?.stock || null }));
+
+  const W = svg.clientWidth || 720;
+  const L = Math.min(150, Math.max(90, W * 0.18)), R = 8, T = 4, RH = 18, B = 22;
+  const H = T + Math.max(1, rows.length) * RH + B;
+  const n = r.days.length;
+  const cw = (W - L - R) / n;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.style.height = `${H}px`;
+  svg.setAttribute('aria-label', `Units sold per day for the top ${rows.length} brands, ${fmtDay(r.start)} to ${fmtDay(r.end)}`);
+  const mk = stSvg(svg);
+
+  if (!rows.length) { mk('text', { x: 4, y: 18 }, q ? `No brand matching “${q}” sold in this range.` : 'Nothing sold in this range.'); return; }
+
+  /* One colour scale for the whole grid. Square root, because one brand
+   * (Supreme at POS) can sell ten times anything else and a linear scale
+   * would leave every other row looking empty. */
+  const max = Math.max(1, ...rows.flatMap((x) => x.sold));
+  const op = (v) => (v > 0 ? 0.15 + 0.85 * Math.sqrt(v / max) : 0);
+
+  rows.forEach((row, ri) => {
+    const yy = T + ri * RH;
+    const nm = row.brand.length > 20 ? `${row.brand.slice(0, 19)}…` : row.brand;
+    const lb = mk('text', { x: L - 6, y: yy + RH / 2 + 4, 'text-anchor': 'end', class: 'hm-label' }, nm);
+    lb.addEventListener('click', () => { stState.lineBrand = row.brand; renderStCharts(); $('#st-line').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    row.sold.forEach((v, ci) => {
+      mk('rect', {
+        x: (L + ci * cw + 0.5).toFixed(1), y: yy + 1, width: Math.max(1, cw - 1).toFixed(1), height: RH - 2, rx: 2,
+        fill: v > 0 ? ST_A : 'var(--wash)', 'fill-opacity': v > 0 ? op(v).toFixed(2) : 1,
+        'data-r': ri, 'data-c': ci,
+      });
+    });
+  });
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((W - L - R) / 56))));
+  for (let i = 0; i < n; i += every) mk('text', { x: L + i * cw + cw / 2, y: H - 6, 'text-anchor': 'middle' }, fmtDay(r.days[i]));
+
+  svg.onmousemove = (e) => {
+    const t = e.target;
+    if (t.dataset?.r == null) { hideTip(); return; }
+    const row = rows[t.dataset.r], ci = Number(t.dataset.c);
+    const tip = $('#tooltip');
+    tip.innerHTML = `<div class="tt-day">${esc(row.brand)} · ${esc(fmtDay(r.days[ci]))}</div>` +
+      `<div class="tt-row"><i style="background:${ST_A}"></i>Units sold<b>${int(row.sold[ci])}</b></div>` +
+      (row.stock ? `<div class="tt-row"><i style="background:var(--text-muted)"></i>On hand at close<b>${int(row.stock[ci])}</b></div>` : '');
+    tip.style.left = `${e.clientX}px`; tip.style.top = `${e.clientY}px`; tip.style.opacity = '1';
+  };
+  svg.onmouseleave = hideTip;
+
+  $('#st-heat-scale').innerHTML = `0 <i style="background:var(--wash)"></i>` +
+    [0.25, 0.5, 1].map((f) => `<i style="opacity:${op(f * max).toFixed(2)}"></i>`).join('') + ` ${int(max)} units / day`;
 }
 
 /* ===========================================================================
@@ -3534,7 +3932,7 @@ async function toggleBrandTrend(tr) {
   const detail = document.createElement('tr');
   detail.className = 'st-detail';
   detail.id = 'bt-detail';
-  const cols = $$('#st-table thead th').length;
+  const cols = $$('#st-table thead tr:last-child th').length;
   detail.innerHTML = `<td colspan="${cols}"><div class="bt-wrap">
       <div class="bt-head"><div class="bt-title">${esc(brand)}</div></div>
       <p class="bt-msg" id="bt-msg">Reading ${esc(brand)} week by week…</p>
@@ -4117,7 +4515,11 @@ $('#st-open').addEventListener('click', () => {
   if (stState.open) {
     // Fetched on first open and then kept, so toggling the panel shut and open
     // again does not spend another five ShopifyQL queries.
-    if (!stState.data) loadSellThrough(false);
+    // The range calls go after the panel's own, never alongside it.
+    if (!stState.data) {
+      stInitRange();
+      loadSellThrough(false).then(() => { if (stState.data && !stState.a) loadStRanges(false); });
+    }
     $('#st-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 });
@@ -4126,13 +4528,42 @@ $('#st-close').addEventListener('click', () => {
   $('#st-open').setAttribute('aria-expanded', 'false');
   $('#st-card').hidden = true;
 });
-$('#st-refresh').addEventListener('click', () => loadSellThrough(true));
-$('#st-search').addEventListener('input', renderStRows);
+$('#st-refresh').addEventListener('click', () =>
+  loadSellThrough(true).then(() => loadStRanges(true)));
+$('#st-search').addEventListener('input', () => { renderStRows(); if (stState.a) drawStHeat(); });
 $$('#st-window button').forEach((btn) => btn.addEventListener('click', () => {
   stState.days = Number(btn.dataset.days);
   $$('#st-window button').forEach((b) =>
     b.setAttribute('aria-pressed', String(b === btn)));
-  renderStRows();
+  stSetDays(stState.days);
+}));
+/* Typed dates make the range custom, so no preset stays lit. Nothing is
+ * fetched until Apply: each range costs three ShopifyQL queries. */
+['#st-from', '#st-to'].forEach((id) => $(id).addEventListener('change', () => {
+  $$('#st-window button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+}));
+$('#st-cmp').addEventListener('change', () => {
+  $('#st-cmp-custom').hidden = $('#st-cmp').value !== 'custom';
+});
+$('#st-apply').addEventListener('click', () => {
+  stState.from = $('#st-from').value;
+  stState.to = $('#st-to').value;
+  stState.cmpMode = $('#st-cmp').value;
+  stState.cfrom = $('#st-cfrom').value || null;
+  stState.cto = $('#st-cto').value || null;
+  loadStRanges(false);
+});
+$('#st-line-brand').addEventListener('change', (e) => { stState.lineBrand = e.target.value; drawStLine(); });
+$$('#st-line-metric button').forEach((btn) => btn.addEventListener('click', () => {
+  stState.lineMetric = btn.dataset.metric;
+  $$('#st-line-metric button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+  drawStLine();
+}));
+$$('#st-heat-which button').forEach((btn) => btn.addEventListener('click', () => {
+  if (btn.disabled) return;
+  stState.heatWhich = btn.dataset.which;
+  $$('#st-heat-which button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+  drawStHeat();
 }));
 $$('#st-table thead th[data-sort]').forEach((th) => th.addEventListener('click', () => {
   const key = th.dataset.sort;
@@ -4176,13 +4607,19 @@ window.addEventListener('resize', () => {
   clearTimeout(btResize);
   btResize = setTimeout(renderBrandTrend, 150);
 });
+let stResize;
+window.addEventListener('resize', () => {
+  if (!stState.a) return;
+  clearTimeout(stResize);
+  stResize = setTimeout(renderStCharts, 150);
+});
 
 $('#refresh').addEventListener('click', syncNow);
 $('#csv').addEventListener('click', exportCSV);
 $('#search').addEventListener('input', renderTable);
 // While Sell-through is open the same box filters its brand list too.
 $('#search').addEventListener('input', () => {
-  if (!$('#st-card').hidden) { $('#st-search').value = $('#search').value; renderStRows(); }
+  if (!$('#st-card').hidden) { $('#st-search').value = $('#search').value; renderStRows(); if (stState.a) drawStHeat(); }
 });
 $('#search').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') $('#tbl-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
