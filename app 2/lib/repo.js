@@ -258,6 +258,13 @@ export const setOrderChannels = (v) => setJSON(META, 'orderChannels', v);
 export const getSellThrough = () => getJSON(META, 'sellthrough');
 export const setSellThrough = (v) => setJSON(META, 'sellthrough', v);
 
+/* The comparison window's per-range reports. One key holding the last few
+ * ranges asked for, not one key per range: a key per date pair would mint a
+ * new blob every day and nothing ever deletes them. */
+export const SELLRANGE_KEEP = 6;
+export const getSellRanges = () => getJSON(META, 'sellrange').then((v) => v || []);
+export const setSellRanges = (v) => setJSON(META, 'sellrange', v.slice(0, SELLRANGE_KEEP));
+
 /* Per-brand weekly trend, one key per brand and overwritten in place.
  *
  * The requested end-date is stored INSIDE the record rather than in the key on
