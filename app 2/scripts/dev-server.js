@@ -41,6 +41,7 @@ const handlers = {
   '/api/channels': (await import('../netlify/functions/channels.mjs')).default,
   '/api/sellthrough': (await import('../netlify/functions/sellthrough.mjs')).default,
   '/api/brand-trend': (await import('../netlify/functions/brandtrend.mjs')).default,
+  '/api/sellthrough-range': (await import('../netlify/functions/sellrange.mjs')).default,
   '/api/login': (await import('../netlify/functions/login.mjs')).default,
   '/api/sync-now': (await import('../netlify/functions/sync-now.mjs')).default,
   '/api/backfill': (await import('../netlify/functions/backfill-background.mjs')).default,

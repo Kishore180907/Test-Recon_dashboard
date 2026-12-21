@@ -2289,6 +2289,52 @@ check('cookies parse out of a multi-cookie header',
   })(), 'intake dip');
 }
 
+/* ---- sell-through for a date range (comparison window) ------------------
+ * Pins the channel split the Online / Draft / POS columns rest on, and that
+ * the per-day series line up with the range's own days.
+ * -------------------------------------------------------------------------- */
+{
+  const { shapeRange, channelBucket, dayList, rangeDays, MAX_RANGE_DAYS } =
+    await import('../lib/sellrange.js');
+
+  check('Point of Sale is POS and Draft Orders is Draft',
+    channelBucket('Point of Sale') === 'pos' && channelBucket('Draft Orders') === 'draft');
+  check('every other channel counts as Online, as the Ecommerce bucket does',
+    ['Online Store', 'Shop', 'Shopify Mobile for iPhone', 'StockX', 'Facebook & Instagram', '']
+      .every((c) => channelBucket(c) === 'online'));
+  check('a range counts both of its end days', rangeDays('2026-12-01', '2026-12-01') === 1
+    && dayList('2026-11-29', '2026-12-02').join() === '2026-11-29,2026-11-30,2026-12-01,2026-12-02');
+  check('the range cap is about a quarter', MAX_RANGE_DAYS >= 90 && MAX_RANGE_DAYS <= 93);
+
+  const r = shapeRange({
+    start: '2026-12-01', end: '2026-12-03',
+    invRows: [
+      { product_vendor: 'Supreme', inventory_units_sold: '9', ending_inventory_units: '91', sell_through_rate: '0.09' },
+      { product_vendor: 'Idle', inventory_units_sold: '0', ending_inventory_units: '10', sell_through_rate: '0.0' },
+    ],
+    channelRows: [
+      { product_vendor: 'Supreme', sales_channel: 'Point of Sale', net_items_sold: '6' },
+      { product_vendor: 'Supreme', sales_channel: 'Online Store', net_items_sold: '1' },
+      { product_vendor: 'Supreme', sales_channel: 'Shop', net_items_sold: '1' },
+      { product_vendor: 'Supreme', sales_channel: 'Draft Orders', net_items_sold: '1' },
+    ],
+    dailyRows: [
+      { day: '2026-12-03', product_vendor: 'Supreme', inventory_units_sold: '5', ending_inventory_units: '91' },
+      { day: '2026-12-01', product_vendor: 'Supreme', inventory_units_sold: '4', ending_inventory_units: '96' },
+      { day: '2026-12-01', product_vendor: 'Idle', inventory_units_sold: '0', ending_inventory_units: '10' },
+      { day: '2026-11-30', product_vendor: 'Supreme', inventory_units_sold: '99', ending_inventory_units: '0' },
+    ],
+  });
+  const sup = r.brands.find((b) => b.brand === 'Supreme');
+  check('channels add up per brand', sup.channels.pos === 6 && sup.channels.online === 2 && sup.channels.draft === 1,
+    JSON.stringify(sup.channels));
+  check('daily rows land on their own day, a missing day stays zero, out-of-range days are ignored',
+    sup.sold.join() === '4,0,5', sup.sold.join());
+  check('a brand that sold nothing carries no daily series but still counts its stock',
+    r.brands.find((b) => b.brand === 'Idle').sold === null && r.totals.onHand === 101);
+  check('the store rate is weighted by units', Math.abs(r.totals.rate - 9 / 110) < 1e-9, r.totals.rate);
+}
+
 /* ---- GraphQL documents ----------------------------------------------------
  * Every query in lib/ is a JS template literal, so a JS comment inside one
  * looks fine to Node, to esbuild and to every mocked test — and then Shopify
