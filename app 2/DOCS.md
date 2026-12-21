@@ -189,6 +189,15 @@ Returns are measured in **money, not units**: ShopifyQL's inventory dataset has 
 
 A blank `product_vendor` is a real group — it had $10k of net sales — so it is labelled "No brand set" rather than dropped.
 
+#### Comparison window, channel units and charts
+
+The bar under the totals picks **Range** (30d/60d/90d fill it; typed dates make it custom) and **Compare to** (the same `comparisonRange()` modes as the page header). Each range is one call to `/api/sellthrough-range?start=&end=` (`lib/sellrange.js`, `netlify/functions/sellrange.mjs`): three ShopifyQL queries, run in sequence — inventory by vendor for the range, `net_items_sold` by vendor and `sales_channel`, and a `TIMESERIES day` inventory series by vendor. Ranges are capped at 92 days (`MAX_RANGE_DAYS`) to keep the daily query inside the 26s timeout. The last six ranges asked for are cached together under one Blobs key (`sellrange`), one-hour TTL, stale served on error.
+
+- **Range / Compare columns** — window sell-through for each range; Compare shows the change in percentage points.
+- **Units sold in range: Online / Draft / POS** — `Point of Sale` is POS, `Draft Orders` is Draft, every other channel is Online (same rule as the Ecommerce bucket in `lib/classify.js`). Correction to the note above: the sales dataset *does* group `net_items_sold` by vendor (verified live 2026-12-20); returns are still money-based.
+- **Line chart** — one brand or All brands, day 1..N of both ranges on one axis. Sell-through % is cumulative within the range (sold so far ÷ sold so far + on hand at close), so its last point equals the Range column. Units sold mode plots daily units.
+- **Heatmap** — top 20 brands by units sold in the range (search filters it), one cell per day, square-root colour scale. Rows stay fixed when flipped to the comparison range. Clicking a brand name charts it in the line chart.
+
 #### Clicking a brand: thirteen weeks
 
 A percentage cannot say which direction a brand is going, and that is usually the real question. A brand at 40% clearing thirty units a week needs nothing done to it; a brand at 40% that has not moved since July needs a markdown. So clicking any row expands a chart directly beneath it — `lib/brandtrend.js`, served by `/api/brand-trend`.

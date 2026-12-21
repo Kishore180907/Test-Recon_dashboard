@@ -56,6 +56,11 @@
 [functions."brandtrend"]
   timeout = 20
 
+# Three ShopifyQL queries for one date range, the last a per-day series for
+# every brand (~232 x days rows). Called twice when a comparison is on.
+[functions."sellrange"]
+  timeout = 26
+
 # Creating a report reads the range AND its comparison window out of storage —
 # two passes of what /api/data does once. Storage only, never Shopify.
 [functions."report"]
