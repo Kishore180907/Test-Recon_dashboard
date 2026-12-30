@@ -6,6 +6,7 @@
 import { fetchOrdersInRange, fetchOrderChannels } from './shopify.js';
 import { fetchCampaignInsights, metaConfigured, metaCredentialMode } from './meta.js';
 import { localDayToUTC, todayLocal, daysAgoLocal } from './timezone.js';
+import { syncJourneys } from './journeys.js';
 import {
   upsertOrders,
   upsertMetaInsights,
@@ -144,6 +145,9 @@ export async function runSync({ by = 'cron', maxPages = 40 } = {}) {
       console.log(`[sync] channel map skipped: ${err.message}`);
     }
 
+    // Every ad click behind each order, for the funnel. Never throws.
+    const journeys = await syncJourneys({ changed: fetched, coverage: { start, end } });
+
     const dropped = await pruneBefore(start);
 
     const watermark = {
@@ -156,6 +160,7 @@ export async function runSync({ by = 'cron', maxPages = 40 } = {}) {
       pos,
       months,
       meta,
+      journeys,
       coverage: { start, end, days: COVERAGE_DAYS },
       durationMs: Date.now() - startedAt,
     };

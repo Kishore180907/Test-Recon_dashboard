@@ -3,7 +3,9 @@
  *  -----------------------------------------------------------------------
  *  ORDERS store   m/<YYYY-MM>   -> { [orderId]: normalizedOrder }   (non-POS)
  *  ORDERS store   p/<YYYY-MM>   -> { [YYYY-MM-DD]: {revenue, orders} } (POS)
+ *  ORDERS store   j/<YYYY-MM>   -> { [orderId]: {clicks, via} }     (every ad click)
  *  ADS store      a/<YYYY-MM>   -> { [YYYY-MM-DD|campaignId]: insightRow }
+ *  ADS store      s/<YYYY-MM>   -> { [platform|YYYY-MM-DD|id]: spendRow }  (uploaded)
  *  META store     watermark     -> { lastSyncAt, lastSyncISO, orders }
  *  META store     backfill      -> { status, cursor, pages, seen, startedAt, ... }
  *  META store     lock          -> { at, by }
@@ -222,12 +224,57 @@ export async function readMetaInsights(startDate, endDate) {
   return out;
 }
 
+/* ---- the funnel: ad clicks per order, and uploaded ad spend --------------- */
+
+async function mergeShards(store, prefix, startDate, endDate) {
+  const shards = await Promise.all(
+    monthsBetween(startDate, endDate).map((m) => getJSON(store, `${prefix}/${m}`)));
+  return Object.assign({}, ...shards.filter(Boolean));
+}
+
+/** { orderId: {clicks, via} } for every month the range touches. */
+export const readJourneys = (startDate, endDate) => mergeShards(ORDERS, 'j', startDate, endDate);
+
+export async function upsertJourneys(list) {
+  const byMonth = new Map();
+  for (const x of list) byMonth.set(x.month, [...(byMonth.get(x.month) || []), x]);
+  for (const [month, items] of byMonth) {
+    const shard = (await getJSON(ORDERS, `j/${month}`, { strong: true })) || {};
+    for (const x of items) shard[x.id] = x.journey;
+    await setJSON(ORDERS, `j/${month}`, shard);
+  }
+}
+
+export const getJourneySeed = () => getJSON(META, 'journeySeed');
+export const setJourneySeed = (v) => setJSON(META, 'journeySeed', v);
+
+export async function readSpend(startDate, endDate) {
+  return Object.values(await mergeShards(ADS, 's', startDate, endDate))
+    .filter((r) => r.date >= startDate && r.date <= endDate);
+}
+
+/** Replace one platform's spend for a block of days. */
+export async function replaceSpend({ platform, from, to, rows }) {
+  for (const month of monthsBetween(from, to)) {
+    const shard = (await getJSON(ADS, `s/${month}`, { strong: true })) || {};
+    for (const [k, r] of Object.entries(shard)) {
+      if (r.platform === platform && r.date >= from && r.date <= to) delete shard[k];
+    }
+    for (const r of rows) if (monthOf(r.date) === month) shard[`${platform}|${r.date}|${r.id}`] = r;
+    await setJSON(ADS, `s/${month}`, shard);
+  }
+}
+
+/** { names: {"google:id": name}, coverage: {google: {from,to,at}}, breakEven } */
+export const getSpendInfo = async () => (await getJSON(META, 'spendInfo', { strong: true })) || { names: {}, coverage: {} };
+export const setSpendInfo = (v) => setJSON(META, 'spendInfo', v);
+
 /** Drop shards that have fallen entirely outside the coverage window. */
 export async function pruneBefore(oldestDate) {
   const cutoff = oldestDate.slice(0, 7);
   const dropped = [];
 
-  for (const [store, pattern] of [[ORDERS, /^[mp]\/(\d{4}-\d{2})$/], [ADS, /^a\/(\d{4}-\d{2})$/]]) {
+  for (const [store, pattern] of [[ORDERS, /^[mpj]\/(\d{4}-\d{2})$/], [ADS, /^[as]\/(\d{4}-\d{2})$/]]) {
     for (const k of await listKeys(store)) {
       const m = k.match(pattern);
       if (m && m[1] < cutoff) {

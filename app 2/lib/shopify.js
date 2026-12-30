@@ -149,7 +149,7 @@ const ORDERS_QUERY = `
 
 const num = (v) => (v == null || v === '' ? 0 : Number(v));
 
-function visit(v) {
+export function visit(v) {
   if (!v) return null;
   const utm = v.utmParameters || null;
   return {
