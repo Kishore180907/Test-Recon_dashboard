@@ -72,6 +72,10 @@
 [functions."budget"]
   timeout = 15
 
+# Reads orders, ad clicks and spend for the range. Storage only.
+[functions."funnel"]
+  timeout = 15
+
 # The notes index walks every order that has one. A few hundred small reads.
 [functions."notes"]
   timeout = 15

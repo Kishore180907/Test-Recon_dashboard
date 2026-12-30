@@ -770,6 +770,24 @@ The panel re-reads on every open, on **Recalculate**, and after **Refresh now**.
 
 ---
 
+## 11b. Funnel
+
+Ad spend, revenue, channels, new customers and repurchasers per funnel stage, for the page's range. `lib/funnel.js` holds every rule, `/api/funnel` reads the storage, the card sits under the tiles.
+
+**One order, one stage.** The last ad clicked in the 30 days before the order decides. No ad click and `customerOrderIndex` above 1 is Retention; anything else is No ad click. eBay buyers share one customer record, so they are never counted as new or repeat.
+
+**Campaign to stage is by name** (`RULES` in `lib/funnel.js`). A new campaign without one of those words falls back to Top for Meta and Middle for Google, so check it once after launch.
+
+**Every visit, not just first and last.** The stored first and last visit put 27 of 240 orders in the wrong campaign (Nov 27 – Dec 26, 2026). `lib/journeys.js` reads all visits during each sync, keeps only the ad clicks (`orders j/<YYYY-MM>`), and walks back 100 older orders per sync until the whole window is done. The card says how many orders in the range still wait.
+
+**Revenue** is product sales before tax and shipping; the tiles are net payment. The note under the table gives both.
+
+**Spend** is uploaded, never committed: this repo is public. `POST /api/funnel` takes `{blocks:[{platform, from, to, rows:[{date,id,name,spend}]}], breakEven}` from the Add spend button or from a job with `x-admin-key`. Finished days only, each block must touch the days already stored, and sending a day again replaces it. Rows live in `ads s/<YYYY-MM>`. Once `META_ACCESS_TOKEN` is set, the sync's Meta rows are used instead.
+
+**Return** uses only orders on days with known spend, so a missing day cannot flatter it. The staff view shows no return: ads run for everyone, not for staff orders alone.
+
+---
+
 ## 12. Order notes
 
 What somebody knows about an order that Shopify does not — the customer rang about sizing, this one is a return waiting to happen, the attribution is wrong and here is the screenshot proving it. Click **note** in the Order column of the drill-down table and a panel folds open beneath that row.
