@@ -999,6 +999,37 @@
   .bg-howto { font-size: 12px; color: var(--text-muted); line-height: 1.6; margin: 0 0 14px; }
   .bg-howto b { color: var(--text-secondary); }
 
+  /* ---------- Funnel ----------
+     Revenue and spend sit on one dollar scale, so bar lengths compare across
+     every stage. New and repeat buyers keep one colour each, everywhere. */
+  .fn-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-secondary); margin: 14px 0 8px; }
+  .fn-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+  .fn-new { background: var(--cat-1); } .fn-repeat { background: var(--cat-2); }
+  .fn-unknown { background: var(--text-muted); } .fn-spend { background: var(--text-secondary); }
+  #fn-table th { cursor: default; }
+  #fn-table th.num { text-align: right; }
+  #fn-table tr.fn-stage td { padding-top: 13px; border-bottom: 0; }
+  #fn-table tr.fn-stage td.num, #fn-table tr.fn-total td { font-weight: 620; }
+  #fn-table .fn-name { font-weight: 640; min-width: 190px; }
+  #fn-table .sub { font-weight: 400; }
+  #fn-table tr.fn-ch td { padding-top: 3px; padding-bottom: 7px; border-bottom: 0; color: var(--text-secondary); font-size: 12px; }
+  #fn-table tr.fn-ch td:first-child { padding-left: 24px; }
+  #fn-table tr.fn-camp td { padding-top: 4px; padding-bottom: 4px; border-bottom: 0; color: var(--text-muted); font-size: 11.5px; }
+  #fn-table tr.fn-camp td:first-child { padding-left: 42px; max-width: 290px; overflow-wrap: anywhere; }
+  #fn-table tr.fn-stage:not(:first-child) td, #fn-table tr.fn-total td { border-top: 1px solid var(--grid); }
+  .fn-toggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+  .fn-toggle::before { content: '\203A'; display: inline-block; width: 13px; color: var(--text-muted); transition: transform .15s; }
+  .fn-toggle[aria-expanded="true"]::before { transform: rotate(90deg) translateY(3px); }
+  td.fn-bars { min-width: 210px; width: 26%; }
+  .fn-bar { display: flex; gap: 2px; height: 11px; margin-top: 3px; }
+  .fn-bar i { display: block; min-width: 2px; border-radius: 1px; }
+  .fn-bar i:last-child { border-radius: 1px 4px 4px 1px; }
+  .fn-bar.thin { height: 4px; margin-top: 4px; }
+  .fn-low { color: var(--critical); } .fn-ok { color: var(--good); }
+  .fn-says { margin: 12px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; color: var(--text-secondary); }
+  .fn-says b { color: var(--text-primary); }
+  .fn-warn { margin: 10px 0 0; font-size: 12px; color: var(--warning); }
+
   /* ---------- Share a finding ----------
      Right-click a tile, the totals strip or the chart and send exactly what is
      on screen to someone who has no password. The menu is a custom one because
@@ -1337,6 +1368,62 @@
       <span id="pos-strip" title="In-store sales, kept out of the three tiles.">POS revenue (excluded) <b id="t-pos">—</b></span>
       <span>All channels <b id="t-all">—</b></span>
       <span>Orders in view <b id="t-cached">—</b></span>
+    </details>
+  </div>
+  </section>
+
+  <!-- Follows the page's range. Reads its own endpoint (storage only), so a
+       failure here never takes the tiles with it. -->
+  <section class="group">
+  <h2 class="eyebrow">Funnel</h2>
+  <div class="card" id="fn-card">
+    <div class="card-head">
+      <div>
+        <div class="card-title">Ad spend and revenue by funnel stage</div>
+        <div class="card-sub" id="fn-sub">Loading…</div>
+      </div>
+      <div class="head-tools">
+        <div class="seg" id="fn-scope" role="group" aria-label="Which orders">
+          <button type="button" data-scope="online" aria-pressed="true" title="The Ecommerce tile">Online</button>
+          <button type="button" data-scope="staff" aria-pressed="false" title="The Assisted and Draft tiles">Staff</button>
+          <button type="button" data-scope="all" aria-pressed="false" title="All three tiles">All orders</button>
+        </div>
+        <button class="btn" id="fn-add" title="Load a file of daily Google or Meta spend">Add spend</button>
+        <input type="file" id="fn-file" accept=".json,application/json" aria-label="Spend file" hidden />
+      </div>
+    </div>
+    <div class="strip" id="fn-kpis"></div>
+    <p class="fn-warn" id="fn-warn" hidden></p>
+    <ul class="fn-says" id="fn-says"></ul>
+    <div class="fn-legend">
+      <span><i class="fn-new"></i>Revenue, new customers</span>
+      <span><i class="fn-repeat"></i>Revenue, repurchasers</span>
+      <span><i class="fn-unknown"></i>Revenue, buyer not known</span>
+      <span><i class="fn-spend"></i>Ad spend</span>
+    </div>
+    <div class="tbl-scroll">
+      <table id="fn-table">
+        <thead><tr>
+          <th>Stage and channel</th><th>Revenue against spend</th>
+          <th class="num">Spend</th><th class="num">Revenue</th><th class="num">Orders</th>
+          <th class="num">New customers</th><th class="num">Repurchasers</th>
+          <th class="num">Return</th><th class="num">Cost per new customer</th>
+        </tr></thead>
+        <tbody id="fn-body"></tbody>
+      </table>
+    </div>
+    <details class="fold note">
+      <summary>How it is worked out</summary>
+      <p class="bg-howto">
+        Each order counts once, in the stage of the <b>last ad clicked</b> in the 30 days before it.
+        A past buyer who came back with no ad click counts as <b>Retention</b>. Everyone else is <b>No ad click</b>.
+        <b>New customers</b> are first orders. <b>Repurchasers</b> are orders from people who had bought before,
+        so one person who orders twice counts twice.
+        Revenue is product sales before tax and shipping, with cancelled and refunded orders at zero.
+        Return is revenue divided by spend, using only days where spend is known.
+        A campaign's stage comes from its name. Click a channel to see its campaigns.
+      </p>
+      <p class="bg-howto" id="fn-tie"></p>
     </details>
   </div>
   </section>
@@ -2086,6 +2173,7 @@ async function load() {
   if (state.inflight) return;
   state.inflight = true;
   try {
+    loadFunnel(); // on its own: it must never hold up or break the tiles
     const body = await fetchRange(state.start, state.end);
 
     state.data = body;
@@ -3245,6 +3333,140 @@ function openBgOrders(key, keepOpen = false) {
   const scroller = $('#bg-card .tbl-scroll');
   if (scroller) detail.querySelector('.bg-orders').style.width = `${scroller.clientWidth}px`;
 }
+
+/* ===========================================================================
+ *  FUNNEL — /api/funnel for the page's range. Rules live in lib/funnel.js.
+ * ========================================================================= */
+const fnState = { scope: 'online', open: new Set(), data: null, seq: 0 };
+
+async function loadFunnel() {
+  const seq = ++fnState.seq;
+  try {
+    const res = await fetch(`/api/funnel?${new URLSearchParams({ start: state.start, end: state.end, scope: fnState.scope })}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    if (seq !== fnState.seq) return; // a newer range or scope was asked for
+    fnState.data = body;
+    renderFunnel();
+  } catch (err) {
+    if (seq !== fnState.seq) return;
+    fnState.data = null;
+    $('#fn-sub').textContent = `Could not load the funnel. ${err.message}`;
+    for (const id of ['#fn-kpis', '#fn-says', '#fn-body', '#fn-tie']) $(id).innerHTML = '';
+    $('#fn-warn').hidden = true;
+  }
+}
+
+function renderFunnel() {
+  const d = fnState.data;
+  const t = d.total;
+  const x = (v) => `${v.toFixed(1)}×`;
+  const share = (v) => (t.revenue > 0 ? `${Math.round((v / t.revenue) * 100)}%` : '0%');
+  const alwaysShown = new Set(['top', 'middle', 'lower', 'retention']);
+  const stages = d.stages.filter((s) => alwaysShown.has(s.key) || s.orders || s.spend);
+  const max = Math.max(1, ...stages.flatMap((s) => [s.revenue, s.spend]));
+  const width = (v) => `width:${((v / max) * 100).toFixed(2)}%`;
+
+  $('#fn-sub').textContent = `${fmtDay(d.range.start)} – ${fmtDay(d.range.end)} · ` +
+    { online: 'online orders (the Ecommerce tile)', staff: 'staff orders (Assisted and Draft)', all: 'online and staff orders' }[d.scope];
+
+  $('#fn-kpis').innerHTML = [
+    ['Ad spend', money(t.spend)],
+    ['Revenue', `${money(t.revenue)} · ${int(t.orders)} orders`],
+    ['From ads', `${money(d.paid.revenue)}${d.paid.roas == null ? '' : ` · ${x(d.paid.roas)} return`}`],
+    ['New customers', `${int(t.newOrders)} · ${money(t.newRevenue)}`],
+    ['Repurchasers', `${int(t.repeatOrders)} · ${money(t.repeatRevenue)}`],
+  ].map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('');
+
+  /* Missing spend is said out loud, never shown as zero. */
+  const warn = [];
+  for (const [k, label] of [['google', 'Google'], ['meta', 'Meta']]) {
+    const c = d.coverage[k];
+    if (!c) warn.push(`${label} spend is not loaded yet.`);
+    else if (c.from > d.range.start || c.to < d.range.end) {
+      warn.push(`${label} spend is known for ${fmtDay(c.from)} – ${fmtDay(c.to)} only.`);
+    }
+  }
+  if (warn.length) warn.push('Return skips the days without spend.');
+  if (d.partial) warn.push(`${int(d.partial)} orders still wait for their full click history, so their stage may change.`);
+  $('#fn-warn').hidden = !warn.length;
+  $('#fn-warn').textContent = warn.join(' ');
+
+  /* What the numbers say, only where they say something. */
+  const says = [];
+  const big = [...stages].sort((a, b) => b.revenue - a.revenue)[0];
+  if (big?.revenue > 0) says.push(`<b>${esc(big.label)}</b> brings in the most: ${money(big.revenue)}, ${share(big.revenue)} of revenue.`);
+  const rated = stages.filter((s) => s.roas != null && s.key !== 'local').sort((a, b) => b.roas - a.roas);
+  if (rated.length > 1) {
+    const b = rated[0];
+    says.push(`<b>${esc(b.label)}</b> has the best return: ${x(b.roas)}${b.roasWithoutBiggest == null ? '' : `, or ${x(b.roasWithoutBiggest)} without its biggest order`}.`);
+  }
+  const low = d.breakEven ? rated.filter((s) => s.roas < d.breakEven) : [];
+  if (low.length) says.push(`Below the ${x(d.breakEven)} break-even: ${low.map((s) => `<b>${esc(s.label)}</b> (${x(s.roas)})`).join(', ')}.`);
+  if (t.repeatOrders) says.push(`<b>Repurchasers</b> are ${share(t.repeatRevenue)} of revenue. ${int(d.stages.find((s) => s.key === 'retention').orders)} of their ${int(t.repeatOrders)} orders came without an ad click.`);
+  $('#fn-says').innerHTML = says.map((h) => `<li>${h}</li>`).join('');
+
+  const seg = (cls, v, label) => (v > 0 ? `<i class="${cls}" style="${width(v)}" title="${label}: ${money(v)}"></i>` : '');
+  const bars = (r) => `<div class="fn-bar">${seg('fn-new', r.newRevenue, 'New customers')}${seg('fn-repeat', r.repeatRevenue, 'Repurchasers')}${seg('fn-unknown', r.unknownRevenue, 'Buyer not known')}</div>
+    <div class="fn-bar thin">${seg('fn-spend', r.spend, 'Ad spend')}</div>`;
+  const cells = (r, stage) => {
+    const local = stage === 'local';
+    let ret = '—';
+    if (r.roas != null && !local) {
+      const be = d.breakEven;
+      const mark = be ? (r.roas < be ? ' <span class="fn-low" title="Below break-even">▼</span>' : ' <span class="fn-ok" title="Above break-even">▲</span>') : '';
+      ret = `${x(r.roas)}${mark}${r.roasWithoutBiggest == null ? '' : `<span class="sub">${x(r.roasWithoutBiggest)} without biggest order</span>`}`;
+    }
+    const people = (n, v) => (n ? `${int(n)}<span class="sub">${money(v)}</span>` : '0');
+    return `<td class="num">${r.spend ? money(r.spend) : '—'}</td><td class="num">${money(r.revenue)}</td><td class="num">${int(r.orders)}</td>
+      <td class="num">${people(r.newOrders, r.newRevenue)}</td><td class="num">${people(r.repeatOrders, r.repeatRevenue)}</td>
+      <td class="num">${ret}</td><td class="num">${r.costPerNew == null || local ? '—' : money(r.costPerNew)}</td>`;
+  };
+
+  $('#fn-body').innerHTML = stages.map((s) => {
+    const head = `<tr class="fn-stage"><td class="fn-name">${esc(s.label)}<span class="sub">${esc(s.who)}</span></td>
+      <td class="fn-bars">${bars(s)}</td>${cells(s, s.key)}</tr>`;
+    return head + s.channels.map((c) => {
+      const id = `${s.key}|${c.label}`;
+      const open = fnState.open.has(id);
+      const name = c.campaigns.length
+        ? `<button type="button" class="fn-toggle" data-fn="${esc(id)}" aria-expanded="${open}">${esc(c.label)}</button>` : esc(c.label);
+      return `<tr class="fn-ch"><td>${name}</td><td></td>${cells(c, s.key)}</tr>` +
+        (open ? c.campaigns.map((k) => `<tr class="fn-camp"><td>${esc(k.label)}</td><td></td>${cells(k, s.key)}</tr>`).join('') : '');
+    }).join('');
+  }).join('') + `<tr class="fn-total"><td>Total</td><td></td>${cells(t)}</tr>`;
+
+  $('#fn-tie').textContent = `These orders total ${money2(d.netPayment)} in the tiles, which show what was paid, tax and shipping included. ` +
+    `${int(d.cancelled)} cancelled or refunded orders are left out here.`;
+}
+
+$('#fn-body').addEventListener('click', (e) => {
+  const id = e.target.closest('[data-fn]')?.dataset.fn;
+  if (!id) return;
+  if (!fnState.open.delete(id)) fnState.open.add(id);
+  renderFunnel();
+  $(`#fn-body [data-fn="${CSS.escape(id)}"]`)?.focus();
+});
+$$('#fn-scope button').forEach((btn) => btn.addEventListener('click', () => {
+  fnState.scope = btn.dataset.scope;
+  $$('#fn-scope button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+  loadFunnel();
+}));
+$('#fn-add').addEventListener('click', () => $('#fn-file').click());
+$('#fn-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const res = await fetch('/api/funnel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await file.text() });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    showBanner(`Ad spend saved: ${int(body.rows)} rows.`, true);
+    loadFunnel();
+  } catch (err) {
+    showBanner(`Ad spend was not saved: ${err.message}`);
+  }
+});
 
 const stState = {
   open: false, days: 30, sort: 'capitalOnHand', dir: -1, data: null, loading: false,
