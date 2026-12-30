@@ -2335,6 +2335,57 @@ check('cookies parse out of a multi-cookie header',
   check('the store rate is weighted by units', Math.abs(r.totals.rate - 9 / 110) < 1e-9, r.totals.rate);
 }
 
+/* ---- funnel --------------------------------------------------------------- */
+{
+  const { buildFunnel, stageOf, adClick, campaignName, cleanSpend, summarizeVisits } = await import('../lib/funnel.js');
+
+  check('campaign names pick the stage', [
+    ['meta', 'CLB_Remarketing_11/11', 'lower'], ['google', 'CLB_Sales_carousel', 'top'], ['google', 'CLB_LV_PMax_US', 'middle'],
+    ['meta', 'CLB_CA_500Plus', 'top'], ['meta', 'Under500_Gifts', 'mix'], ['google', 'Retail_PMax | Store Visits', 'local'],
+  ].every(([p, n, want]) => stageOf(p, n) === want));
+  check('a free Instagram bio link is not an ad, even with fbclid',
+    adClick({ utmSource: 'ig', utmMedium: 'social', landingPage: 'https://x.com/?fbclid=1' }) === null);
+  check('a Google click id alone is an ad', adClick({ landingPage: 'https://x.com/?gclid=1&gad_campaignid=77' })?.c === '77');
+  check('a Meta link without a launch date finds the campaign running that day',
+    campaignName({ p: 'meta', c: 'ca_newcust', at: '2026-12-10T12:00:00Z' },
+      { 'meta:1': 'CA_NewCust_11/30', 'meta:2': 'CA_NewCust_12/15' }) === 'CA_NewCust_11/30');
+
+  const visit = (day, c) => ({ occurredAt: `2026-12-${day}T12:00:00Z`, landingPage: 'https://x.com/', source: 'Google',
+    utmSource: c ? 'google' : null, utmMedium: c ? 'cpc' : null, utmCampaign: c || null });
+  const order = (id, day, subtotal, orderIndex, visits, extra = {}) => ({
+    id, orderNumber: id, createdAt: `2026-12-${day}T15:00:00Z`, subtotal, netPayment: subtotal, orderIndex,
+    sourceName: 'web', appName: 'Online Store', financialStatus: 'PAID', tags: [], note: '', visits, ...extra });
+  const orders = [
+    order('a', '10', 100, 1, [visit('01', '11'), visit('05', '22'), visit('10')]), // last AD click wins, not last visit
+    order('b', '10', 300, 2, [visit('10', '22')]),
+    order('c', '10', 50, 3, [visit('10')]),
+    order('d', '10', 70, 1, [visit('10')]),
+    order('e', '10', 999, 1, [visit('10', '22')], { cancelledAt: '2026-12-11T00:00:00Z' }),
+    order('f', '20', 500, 1, [visit('20', '22')]), // after the last day of known spend
+  ];
+  const r = buildFunnel({
+    orders, journeys: Object.fromEntries(orders.map((o) => [o.id, summarizeVisits(o.visits)])),
+    names: { 'google:11': 'X_Sales_carousel', 'google:22': 'X_Remarketing' },
+    spend: [{ platform: 'google', date: '2026-12-10', id: '22', name: 'X_Remarketing', spend: 100 }],
+    coverage: { google: { from: '2026-12-01', to: '2026-12-15' } },
+  });
+  const s = Object.fromEntries(r.stages.map((v) => [v.key, v]));
+  check('an order goes to its last ad click', s.lower.orders === 3 && s.top.orders === 0, JSON.stringify(s.lower));
+  check('new and repeat buyers are split inside a stage', s.lower.newOrders === 2 && s.lower.repeatRevenue === 300);
+  check('a past buyer without an ad click is retention, a first order is not', s.retention.orders === 1 && s.none.orders === 1);
+  check('cancelled orders are left out and counted', r.cancelled === 1 && r.total.revenue === 1020);
+  check('return ignores days without known spend', s.lower.revenue === 900 && s.lower.roas === 4, s.lower.roas);
+  check('return without the biggest order', s.lower.roasWithoutBiggest === 1);
+  check('stages add up to the total', r.stages.reduce((n, v) => n + v.revenue, 0) === r.total.revenue);
+
+  const refuses = (b) => { try { cleanSpend(b); return false; } catch { return true; } };
+  const row = { date: '2026-12-01', id: '1', name: 'A', spend: 5 };
+  const block = { platform: 'google', from: '2026-12-01', to: '2026-12-02' };
+  check('a spend upload is checked', cleanSpend({ ...block, rows: [row] }).rows.length === 1
+    && refuses({ ...block, rows: [{ ...row, spend: -1 }] }) && refuses({ ...block, rows: [{ ...row, date: '2026-11-30' }] })
+    && refuses({ ...block, platform: 'tiktok', rows: [] }) && refuses({ ...block, rows: [{ ...row, spend: 'x' }] }));
+}
+
 /* ---- GraphQL documents ----------------------------------------------------
  * Every query in lib/ is a JS template literal, so a JS comment inside one
  * looks fine to Node, to esbuild and to every mocked test — and then Shopify
