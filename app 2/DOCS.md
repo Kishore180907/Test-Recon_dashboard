@@ -772,7 +772,7 @@ The panel re-reads on every open, on **Recalculate**, and after **Refresh now**.
 
 ## 11b. Funnel
 
-Ad spend, revenue, channels, new customers and repurchasers per funnel stage, for the page's range. `lib/funnel.js` holds every rule, `/api/funnel` reads the storage, the card sits under the tiles.
+Ad spend, revenue, channels, new customers and repurchasers per funnel stage, for the page's range. `lib/funnel.js` holds every rule, `/api/funnel` reads the storage, the card sits under the tiles and starts folded.
 
 **One order, one stage.** The last ad clicked in the 30 days before the order decides. No ad click and `customerOrderIndex` above 1 is Retention; anything else is No ad click. eBay buyers share one customer record, so they are never counted as new or repeat.
 
