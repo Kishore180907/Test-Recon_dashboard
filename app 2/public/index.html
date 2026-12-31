@@ -1002,6 +1002,8 @@
   /* ---------- Funnel ----------
      Revenue and spend sit on one dollar scale, so bar lengths compare across
      every stage. New and repeat buyers keep one colour each, everywhere. */
+  #fn-card > summary { display: flex; gap: 10px; }
+  #fn-card > summary .card-title { color: var(--text-primary); }
   .fn-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-secondary); margin: 14px 0 8px; }
   .fn-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
   .fn-new { background: var(--cat-1); } .fn-repeat { background: var(--cat-2); }
@@ -1376,12 +1378,14 @@
        failure here never takes the tiles with it. -->
   <section class="group">
   <h2 class="eyebrow">Funnel</h2>
-  <div class="card" id="fn-card">
-    <div class="card-head">
+  <details class="card fold" id="fn-card">
+    <summary>
       <div>
         <div class="card-title">Ad spend and revenue by funnel stage</div>
         <div class="card-sub" id="fn-sub">Loading…</div>
       </div>
+    </summary>
+    <div class="card-head">
       <div class="head-tools">
         <div class="seg" id="fn-scope" role="group" aria-label="Which orders">
           <button type="button" data-scope="online" aria-pressed="true" title="The Ecommerce tile">Online</button>
@@ -1425,7 +1429,7 @@
       </p>
       <p class="bg-howto" id="fn-tie"></p>
     </details>
-  </div>
+  </details>
   </section>
 
   <section class="group">
